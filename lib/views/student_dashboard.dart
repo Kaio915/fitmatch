@@ -10,9 +10,7 @@ import 'diet_control_view.dart';
 import 'edit_student_cadastro_view.dart';
 import '../routes/app_routes.dart';
 import '../widgets/fitmatch_logo.dart';
-import '../widgets/city_autocomplete_field.dart';
 import '../widgets/report_user_dialog.dart';
-import '../widgets/logout_confirmation_dialog.dart';
 
 // ─── Student Dashboard ────────────────────────────────────────────────────────
 
@@ -44,7 +42,7 @@ class _StudentDashboardState extends State<StudentDashboard>
   final ScrollController _pageScrollController = ScrollController();
 
   final TextEditingController _searchCtrl = TextEditingController();
-  String _filterMode = 'Nome';
+  String _filterMode = 'Todos';
   List<Map<String, dynamic>> _allTrainers = [];
   List<Map<String, dynamic>> _filteredTrainers = [];
   bool _loadingTrainers = false;
@@ -76,7 +74,7 @@ class _StudentDashboardState extends State<StudentDashboard>
     FocusScope.of(context).unfocus();
     _searchCtrl.clear();
     setState(() {
-      _filterMode = 'Nome';
+      _filterMode = 'Todos';
       _searchHasRun = false;
       _filteredTrainers = [];
     });
@@ -87,19 +85,6 @@ class _StudentDashboardState extends State<StudentDashboard>
       _loadReceivedRatings();
     }
     _loadTrainers();
-  }
-
-  Future<void> _handleRefresh() async {
-    final futures = <Future<void>>[
-      _loadTrainers(),
-    ];
-    if (widget.studentId != null) {
-      futures
-        ..add(_loadMyRequests())
-        ..add(_loadConnections())
-        ..add(_loadReceivedRatings());
-    }
-    await Future.wait(futures);
   }
 
   @override
@@ -216,21 +201,6 @@ class _StudentDashboardState extends State<StudentDashboard>
         }
       }).toList();
     });
-  }
-
-  void _onSearchFieldChanged(String value) {
-    if (value.trim().isEmpty) {
-      setState(() {
-        _searchHasRun = false;
-        _filteredTrainers = [];
-      });
-      return;
-    }
-    if (!_trainersFetched && !_loadingTrainers) {
-      _loadTrainers();
-    } else {
-      _runSearch();
-    }
   }
 
   DateTime? _parseIsoDateTime(dynamic value) {
@@ -481,50 +451,11 @@ class _StudentDashboardState extends State<StudentDashboard>
   }
 
   DateTime _addOneMonthKeepingDay(DateTime date) {
-    return _addMonthsKeepingDay(date, 1);
-  }
-
-  DateTime _addMonthsKeepingDay(DateTime date, int months) {
-    final zeroBased = date.month - 1 + months;
-    final year = date.year + zeroBased ~/ 12;
-    final month = zeroBased % 12 + 1;
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = date.day <= maxDay ? date.day : maxDay;
-    return DateTime(year, month, day, date.hour, date.minute);
-  }
-
-  DateTime _addYearsKeepingDay(DateTime date, int years) {
-    final year = date.year + years;
-    final month = date.month;
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = date.day <= maxDay ? date.day : maxDay;
-    return DateTime(year, month, day, date.hour, date.minute);
-  }
-
-  bool _isRecurringWeeklyPlan(String planType) {
-    final normalized = planType.toUpperCase();
-    return normalized == 'MENSAL' ||
-        normalized == 'SEMESTRAL' ||
-        normalized == 'ANUAL';
-  }
-
-  DateTime _recurringCycleEndDate(DateTime firstStart, String planType) {
-    final normalized = planType.toUpperCase();
-    if (normalized == 'SEMESTRAL') {
-      return _addMonthsKeepingDay(
-        firstStart,
-        6,
-      ).subtract(const Duration(days: 1));
-    }
-    if (normalized == 'ANUAL') {
-      return _addYearsKeepingDay(
-        firstStart,
-        1,
-      ).subtract(const Duration(days: 1));
-    }
-    return _addOneMonthKeepingDay(
-      firstStart,
-    ).subtract(const Duration(days: 1));
+    final nextMonth = date.month == 12 ? 1 : date.month + 1;
+    final nextYear = date.month == 12 ? date.year + 1 : date.year;
+    final maxDayNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
+    final day = date.day <= maxDayNextMonth ? date.day : maxDayNextMonth;
+    return DateTime(nextYear, nextMonth, day, date.hour, date.minute);
   }
 
   DateTime? _parseSlotDateMeta(
@@ -621,7 +552,9 @@ class _StudentDashboardState extends State<StudentDashboard>
     final monthlyEnd = firstSession == null
         ? null
         : (() {
-            final cycleEndDate = _recurringCycleEndDate(firstSession, planType);
+            final cycleEndDate = _addOneMonthKeepingDay(
+              firstSession,
+            ).subtract(const Duration(days: 1));
             return DateTime(
               cycleEndDate.year,
               cycleEndDate.month,
@@ -662,7 +595,7 @@ class _StudentDashboardState extends State<StudentDashboard>
       final diffDays = candidate.difference(slotStart).inDays;
       if (diffDays % 7 != 0) continue;
 
-      if (_isRecurringWeeklyPlan(planType)) {
+      if (planType == 'MENSAL') {
         if (monthlyEnd == null || candidate.isAfter(monthlyEnd)) continue;
       }
 
@@ -903,41 +836,37 @@ class _StudentDashboardState extends State<StudentDashboard>
           children: [
             _topBar(),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: _handleRefresh,
-                child: Scrollbar(
+              child: Scrollbar(
+                controller: _pageScrollController,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
                   controller: _pageScrollController,
-                  thumbVisibility: true,
-                  child: SingleChildScrollView(
-                    controller: _pageScrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 20),
-                        _buildProfileCard(
-                          widget.studentId != null
-                              ? AuthService.getUserPhotoUrl(widget.studentId!)
-                              : null,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 20),
+                      _buildProfileCard(
+                        widget.studentId != null
+                            ? AuthService.getUserPhotoUrl(widget.studentId!)
+                            : null,
+                      ),
+                      const SizedBox(height: 20),
+                      _buildTabs(),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: tabHeight,
+                        child: TabBarView(
+                          controller: _tabController,
+                          physics: const NeverScrollableScrollPhysics(),
+                          children: [
+                            _tabMeuPersonal(),
+                            _tabBuscar(),
+                            _tabSeguindo(),
+                            _tabSolicitacoes(),
+                          ],
                         ),
-                        const SizedBox(height: 20),
-                        _buildTabs(),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          height: tabHeight,
-                          child: TabBarView(
-                            controller: _tabController,
-                            physics: const NeverScrollableScrollPhysics(),
-                            children: [
-                              _tabMeuPersonal(),
-                              _tabBuscar(),
-                              _tabSeguindo(),
-                              _tabSolicitacoes(),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -990,7 +919,14 @@ class _StudentDashboardState extends State<StudentDashboard>
       mainAxisSize: MainAxisSize.min,
       children: [
         GestureDetector(
-          onTap: () => showLogoutConfirmationDialog(context),
+          onTap: () async {
+            await AuthService.clearSession();
+            if (mounted) {
+              Navigator.of(
+                context,
+              ).pushNamedAndRemoveUntil('/', (route) => false);
+            }
+          },
           child: Container(
             padding: EdgeInsets.symmetric(
               horizontal: isVeryNarrow ? 9 : 14,
@@ -1490,7 +1426,6 @@ class _StudentDashboardState extends State<StudentDashboard>
   }
 
   Widget _buildTabs() {
-    final isDesktop = MediaQuery.of(context).size.width > 600;
     return Container(
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
@@ -1506,13 +1441,10 @@ class _StudentDashboardState extends State<StudentDashboard>
       ),
       child: TabBar(
         controller: _tabController,
-        // Web/Desktop (largura > 600px): abas distribuídas igualmente por toda a
-        // largura da barra (preenche de ponta a ponta). Mobile: mantém scroll +
-        // alinhamento à esquerda.
-        isScrollable: !isDesktop,
+        isScrollable: true,
         padding: EdgeInsets.zero,
-        labelPadding: EdgeInsets.symmetric(horizontal: isDesktop ? 32 : 12),
-        tabAlignment: isDesktop ? TabAlignment.fill : TabAlignment.start,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+        tabAlignment: TabAlignment.start,
         indicator: BoxDecoration(
           gradient: const LinearGradient(
             colors: [Color(0xFF0B4DBA), Color(0xFF2563EB)],
@@ -1529,14 +1461,13 @@ class _StudentDashboardState extends State<StudentDashboard>
         labelColor: Colors.white,
         unselectedLabelColor: Colors.black45,
         indicatorSize: TabBarIndicatorSize.tab,
-        indicatorPadding: EdgeInsets.symmetric(horizontal: isDesktop ? 8 : 0),
         labelStyle: TextStyle(
           fontWeight: FontWeight.w700,
-          fontSize: isDesktop ? 13 : 12,
+          fontSize: MediaQuery.of(context).size.width < 600 ? 12 : 13,
         ),
         unselectedLabelStyle: TextStyle(
           fontWeight: FontWeight.w500,
-          fontSize: isDesktop ? 13 : 12,
+          fontSize: MediaQuery.of(context).size.width < 600 ? 12 : 13,
         ),
         dividerColor: Colors.transparent,
         tabs: const [
@@ -2136,74 +2067,86 @@ class _StudentDashboardState extends State<StudentDashboard>
               ],
             ),
             const SizedBox(height: 16),
-            // Campo de busca (autocomplete nativo para cidade)
-            _filterMode == 'Cidade'
-                ? CityAutocompleteField(
-                    initialValue: _searchCtrl.text,
-                    onChanged: (value) {
-                      _searchCtrl.text = value;
-                      _onSearchFieldChanged(value);
-                    },
-                  )
-                : TextField(
-                    controller: _searchCtrl,
-                    onChanged: _onSearchFieldChanged,
-                    onSubmitted: (_) =>
-                        _onSearchFieldChanged(_searchCtrl.text),
-                    decoration: InputDecoration(
-                      hintText: _filterMode == 'Especialidade'
-                          ? 'Buscar por especialidade...'
-                          : _filterMode == 'Nome'
-                          ? 'Buscar por nome...'
-                          : 'Buscar por nome, especialidade ou cidade...',
-                      hintStyle: const TextStyle(color: Colors.black38, fontSize: 13),
-                      prefixIcon: const Icon(
-                        Icons.search,
-                        color: Color(0xFF0B4DBA),
-                        size: 20,
-                      ),
-                      suffixIcon: _searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: Colors.black38,
-                              ),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() {
-                                  _searchHasRun = false;
-                                  _filteredTrainers = [];
-                                });
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: const Color(0xFFF5F8FF),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                          color: Color(0xFFDDE5F3),
-                          width: 1,
+            // Campo de busca
+            TextField(
+              controller: _searchCtrl,
+              onChanged: (v) {
+                if (v.trim().isEmpty) {
+                  setState(() {
+                    _searchHasRun = false;
+                    _filteredTrainers = [];
+                  });
+                  return;
+                }
+                if (!_trainersFetched && !_loadingTrainers) {
+                  _loadTrainers();
+                } else {
+                  _runSearch();
+                }
+              },
+              onSubmitted: (_) {
+                if (!_trainersFetched && !_loadingTrainers) {
+                  _loadTrainers();
+                } else {
+                  _runSearch();
+                }
+              },
+              decoration: InputDecoration(
+                hintText: _filterMode == 'Cidade'
+                    ? 'Buscar por cidade...'
+                    : _filterMode == 'Especialidade'
+                    ? 'Buscar por especialidade...'
+                    : _filterMode == 'Nome'
+                    ? 'Buscar por nome...'
+                    : 'Buscar por nome, especialidade ou cidade...',
+                hintStyle: const TextStyle(color: Colors.black38, fontSize: 13),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  color: Color(0xFF0B4DBA),
+                  size: 20,
+                ),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: Colors.black38,
                         ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                          color: Color(0xFF0B4DBA),
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() {
+                            _searchHasRun = false;
+                            _filteredTrainers = [];
+                          });
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: const Color(0xFFF5F8FF),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFFDDE5F3),
+                    width: 1,
                   ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF0B4DBA),
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: 10),
             // Filtros
             LayoutBuilder(
@@ -2215,6 +2158,7 @@ class _StudentDashboardState extends State<StudentDashboard>
                       _runSearch();
                     }),
                     itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'Todos', child: Text('Todos')),
                       PopupMenuItem(value: 'Nome', child: Text('Nome')),
                       PopupMenuItem(value: 'Cidade', child: Text('Cidade')),
                       PopupMenuItem(
@@ -2262,6 +2206,7 @@ class _StudentDashboardState extends State<StudentDashboard>
                   child: Row(
                     children: [
                       for (final filter in const [
+                        'Todos',
                         'Nome',
                         'Cidade',
                         'Especialidade',
@@ -2571,7 +2516,8 @@ class _StudentDashboardState extends State<StudentDashboard>
                             ],
                           ),
                         ),
-                        Expanded(
+                        Flexible(
+                          fit: FlexFit.loose,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
@@ -2927,20 +2873,6 @@ class _RequestItem extends StatelessWidget {
           'Plano Mensal',
           Icons.calendar_month_rounded,
         );
-      case 'SEMESTRAL':
-        return (
-          const Color(0xFF7C3AED),
-          const Color(0xFFF3E8FF),
-          'Plano Semestral',
-          Icons.date_range_rounded,
-        );
-      case 'ANUAL':
-        return (
-          const Color(0xFF0891B2),
-          const Color(0xFFE0F2FE),
-          'Plano Anual',
-          Icons.event_available_rounded,
-        );
       default:
         return (
           const Color(0xFFB45309),
@@ -3178,39 +3110,37 @@ class _RequestItem extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => TrainerChatView(
-                        requestId: data['id'] != null
-                            ? int.tryParse(data['id'].toString())
-                            : null,
-                        trainerName: trainerName,
-                        dayName: dayName,
-                        time: time,
-                        isTrainerSide: false,
-                        senderId: data['studentId'] != null
-                            ? int.tryParse(data['studentId'].toString())
-                            : null,
-                        receiverId: data['trainerId'] != null
-                            ? int.tryParse(data['trainerId'].toString())
-                            : null,
-                        planType: data['planType']?.toString(),
-                        daysJson: data['daysJson']?.toString(),
-                        readOnly: status == 'REJECTED',
-                        readOnlyMessage: status == 'REJECTED'
-                            ? 'Este chat está disponível apenas para leitura porque sua solicitação foi encerrada. Para voltar a mandar mensagem, envie uma nova solicitação para este personal.'
-                            : null,
-                        readOnlyStartAtIso:
-                            data['chatStartAtIso']?.toString() ??
-                            data['createdAt']?.toString(),
-                        readOnlyLockAtIso: data['chatLockAtIso']?.toString(),
-                        requestUpdatedAtIso: data['updatedAt']?.toString(),
-                      ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TrainerChatView(
+                      requestId: data['id'] != null
+                          ? int.tryParse(data['id'].toString())
+                          : null,
+                      trainerName: trainerName,
+                      dayName: dayName,
+                      time: time,
+                      isTrainerSide: false,
+                      senderId: data['studentId'] != null
+                          ? int.tryParse(data['studentId'].toString())
+                          : null,
+                      receiverId: data['trainerId'] != null
+                          ? int.tryParse(data['trainerId'].toString())
+                          : null,
+                      planType: data['planType']?.toString(),
+                      daysJson: data['daysJson']?.toString(),
+                      readOnly: status == 'REJECTED',
+                      readOnlyMessage: status == 'REJECTED'
+                          ? 'Este chat está disponível apenas para leitura porque sua solicitação foi encerrada. Para voltar a mandar mensagem, envie uma nova solicitação para este personal.'
+                          : null,
+                      readOnlyStartAtIso:
+                          data['chatStartAtIso']?.toString() ??
+                          data['createdAt']?.toString(),
+                      readOnlyLockAtIso: data['chatLockAtIso']?.toString(),
+                      requestUpdatedAtIso: data['updatedAt']?.toString(),
                     ),
-                  );
-                },
+                  ),
+                ),
                 icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
                 label: const Text('Abrir Chat com Personal'),
                 style: OutlinedButton.styleFrom(
@@ -3503,60 +3433,17 @@ class _ApprovedTrainerItem extends StatelessWidget {
         return startAt.add(const Duration(days: 7));
       case 'MENSAL':
         return startAt.add(const Duration(days: 30));
-      case 'SEMESTRAL':
-        return startAt.add(const Duration(days: 180));
-      case 'ANUAL':
-        return startAt.add(const Duration(days: 365));
       default:
         return startAt.add(const Duration(days: 1));
     }
   }
 
   DateTime _addOneMonthKeepingDay(DateTime date) {
-    return _addMonthsKeepingDay(date, 1);
-  }
-
-  DateTime _addMonthsKeepingDay(DateTime date, int months) {
-    final zeroBased = date.month - 1 + months;
-    final year = date.year + zeroBased ~/ 12;
-    final month = zeroBased % 12 + 1;
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = date.day <= maxDay ? date.day : maxDay;
-    return DateTime(year, month, day, date.hour, date.minute);
-  }
-
-  DateTime _addYearsKeepingDay(DateTime date, int years) {
-    final year = date.year + years;
-    final month = date.month;
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = date.day <= maxDay ? date.day : maxDay;
-    return DateTime(year, month, day, date.hour, date.minute);
-  }
-
-  bool _isRecurringWeeklyPlan(String planType) {
-    final normalized = planType.toUpperCase();
-    return normalized == 'MENSAL' ||
-        normalized == 'SEMESTRAL' ||
-        normalized == 'ANUAL';
-  }
-
-  DateTime _recurringCycleEndDate(DateTime firstStart, String planType) {
-    final normalized = planType.toUpperCase();
-    if (normalized == 'SEMESTRAL') {
-      return _addMonthsKeepingDay(
-        firstStart,
-        6,
-      ).subtract(const Duration(days: 1));
-    }
-    if (normalized == 'ANUAL') {
-      return _addYearsKeepingDay(
-        firstStart,
-        1,
-      ).subtract(const Duration(days: 1));
-    }
-    return _addOneMonthKeepingDay(
-      firstStart,
-    ).subtract(const Duration(days: 1));
+    final nextMonth = date.month == 12 ? 1 : date.month + 1;
+    final nextYear = date.month == 12 ? date.year + 1 : date.year;
+    final maxDayNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
+    final day = date.day <= maxDayNextMonth ? date.day : maxDayNextMonth;
+    return DateTime(nextYear, nextMonth, day, date.hour, date.minute);
   }
 
   List<({String label, bool isCycleEnd})> _buildPlanSlotBadges({
@@ -3582,7 +3469,7 @@ class _ApprovedTrainerItem extends StatelessWidget {
     }
 
     final planType = (plan['planType'] ?? 'DIARIO').toString().toUpperCase();
-    final isRecurringWeekly = _isRecurringWeeklyPlan(planType);
+    final isMonthly = planType == 'MENSAL';
     final recurringSlots = days.isNotEmpty
         ? days
         : <Map<String, dynamic>>[
@@ -3591,8 +3478,10 @@ class _ApprovedTrainerItem extends StatelessWidget {
     DateTime? firstSession;
     DateTime? lastSession;
 
-    if (isRecurringWeekly) {
-      final cycleEndDate = _recurringCycleEndDate(planBase, planType);
+    if (isMonthly) {
+      final cycleEndDate = _addOneMonthKeepingDay(
+        planBase,
+      ).subtract(const Duration(days: 1));
       final cycleEnd = DateTime(
         cycleEndDate.year,
         cycleEndDate.month,
@@ -3634,11 +3523,9 @@ class _ApprovedTrainerItem extends StatelessWidget {
         final occurrence = weekday != null && hm != null
             ? _nextOccurrence(planBase, weekday, hm.$1, hm.$2)
             : null;
-        if (!isRecurringWeekly ||
-            occurrence == null ||
-            occurrence != firstSession) {
+        if (!isMonthly || occurrence == null || occurrence != firstSession) {
           addBadge(
-            isRecurringWeekly
+            isMonthly
                 ? '$slotDay horário $slotTime'
                 : _calendarLabelForSlot(
                     slotDay,
@@ -3662,7 +3549,7 @@ class _ApprovedTrainerItem extends StatelessWidget {
       addBadge(_calendarLabelForSlot(dayName, time, base: planBase));
     }
 
-    if (isRecurringWeekly) {
+    if (isMonthly) {
       if (lastSession != null) {
         addBadge(_formatDateTime(lastSession), isCycleEnd: true);
       }
@@ -3995,19 +3882,14 @@ class _ApprovedTrainerItem extends StatelessWidget {
                                 color: slotFg,
                               ),
                               const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  slot.label,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  softWrap: true,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: slot.isCycleEnd
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    color: slotFg,
-                                  ),
+                              Text(
+                                slot.label,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: slot.isCycleEnd
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: slotFg,
                                 ),
                               ),
                             ],
@@ -4097,64 +3979,66 @@ class _ApprovedTrainerItem extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8.0,
-                              runSpacing: 8.0,
-                              alignment: WrapAlignment.center,
+                            Row(
                               children: [
-                                OutlinedButton(
-                                  onPressed: () => onExpiredPlanAction(
-                                    plan,
-                                    changePlan: false,
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: const Color(0xFFB45309),
-                                    side: const BorderSide(
-                                      color: Color(0xFFF59E0B),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: () => onExpiredPlanAction(
+                                      plan,
+                                      changePlan: false,
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 9,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFFB45309),
+                                      side: const BorderSide(
+                                        color: Color(0xFFF59E0B),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
                                     ),
-                                  ),
-                                  child: const Text(
-                                    'Encerrar plano',
-                                    style: TextStyle(fontSize: 12),
+                                    child: const Text(
+                                      'Encerrar plano',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 ),
-                                ElevatedButton(
-                                  onPressed: () => onRenewSamePlan(plan),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF0B4DBA),
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 9,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: ElevatedButton(
+                                    onPressed: () => onRenewSamePlan(plan),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF0B4DBA),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
                                     ),
-                                  ),
-                                  child: const Text(
-                                    'Manter plano',
-                                    style: TextStyle(fontSize: 12),
+                                    child: const Text(
+                                      'Manter plano',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 ),
-                                ElevatedButton(
-                                  onPressed: () => onExpiredPlanAction(
-                                    plan,
-                                    changePlan: true,
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF059669),
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 9,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: ElevatedButton(
+                                    onPressed: () => onExpiredPlanAction(
+                                      plan,
+                                      changePlan: true,
                                     ),
-                                  ),
-                                  child: const Text(
-                                    'Mudar plano',
-                                    style: TextStyle(fontSize: 12),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF059669),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Mudar plano',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -4171,23 +4055,21 @@ class _ApprovedTrainerItem extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => TrainerChatView(
-                      trainerName: trainerName,
-                      dayName: (firstPlan['dayName'] ?? '').toString(),
-                      time: (firstPlan['time'] ?? '').toString(),
-                      isTrainerSide: false,
-                      senderId: studentId,
-                      receiverId: trainerId,
-                      planType: firstPlan['planType']?.toString(),
-                      daysJson: firstPlan['daysJson']?.toString(),
-                    ),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TrainerChatView(
+                    trainerName: trainerName,
+                    dayName: (firstPlan['dayName'] ?? '').toString(),
+                    time: (firstPlan['time'] ?? '').toString(),
+                    isTrainerSide: false,
+                    senderId: studentId,
+                    receiverId: trainerId,
+                    planType: firstPlan['planType']?.toString(),
+                    daysJson: firstPlan['daysJson']?.toString(),
                   ),
-                );
-              },
+                ),
+              ),
               icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
               label: const Text('Chat'),
               style: OutlinedButton.styleFrom(

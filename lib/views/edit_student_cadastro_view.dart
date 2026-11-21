@@ -59,12 +59,9 @@ class _EditStudentCadastroViewState extends State<EditStudentCadastroView> {
     _cpfCtrl = TextEditingController(
       text: (widget.user['cpf'] ?? '').toString(),
     );
-    final objetivoAtual = (widget.user['objetivos'] ?? '').toString().trim();
-    if (objetivoAtual.isEmpty) {
-      _objetivoSelecionado = null;
-    } else if (_objetivos.contains(objetivoAtual)) {
-      _objetivoSelecionado = objetivoAtual;
-    }
+    _objetivoSelecionado = normalizeObjective(
+      (widget.user['objetivos'] ?? '').toString(),
+    );
     _cidadeCtrl = TextEditingController(
       text: (widget.user['cidade'] ?? '').toString(),
     );

@@ -5,7 +5,8 @@
 const List<String> kObjectiveOptions = [
   'Perder peso',
   'Ganhar massa muscular',
-  'Definir / Hipertrofia',
+  'Definição muscular',
+  'Hipertrofia',
   'Aumentar força',
   'Melhorar condicionamento',
   'Melhorar saúde e disposição',
@@ -14,21 +15,41 @@ const List<String> kObjectiveOptions = [
   'Preparação para prova (corrida, TAF, etc.)',
 ];
 
+/// Valor legado usado antes de separar "definição" e "hipertrofia".
+///
+/// Usuários antigos podem ter este texto salvo no campo `objetivos` da API.
+const String _legacyDefinitionObjective = 'Definir / Hipertrofia';
+
+/// Normaliza um objetivo vindo da API/banco para um valor válido do dropdown.
+///
+/// - [null]/vazio/desconhecido -> `null` (dropdown fica sem seleção, sem quebrar);
+/// - 'Definir / Hipertrofia' (legado) -> 'Definição muscular';
+/// - valores já válidos em [kObjectiveOptions] -> retornados sem alteração.
+String? normalizeObjective(String? objective) {
+  final value = (objective ?? '').trim();
+  if (value.isEmpty) return null;
+  if (value == _legacyDefinitionObjective) return 'Definição muscular';
+  return kObjectiveOptions.contains(value) ? value : null;
+}
+
 /// Ajuste calórico (kcal) a aplicar sobre o Gasto Energético Total (GET).
 ///
 /// - Perder peso: défice de 500 kcal
+/// - Definição muscular: défice de 250 kcal
+/// - Hipertrofia: superávite de 250 kcal
 /// - Ganhar massa muscular / Aumentar força: superávite de 500 kcal
-/// - Definir / Hipertrofia: défice leve de 250 kcal (definição/recomposição)
 /// - Demais objetivos: manutenção (0 kcal)
 int kcalAdjustmentForObjective(String objective) {
   switch (objective.trim()) {
     case 'Perder peso':
       return -500;
+    case 'Definição muscular':
+      return -250;
+    case 'Hipertrofia':
+      return 250;
     case 'Ganhar massa muscular':
     case 'Aumentar força':
       return 500;
-    case 'Definir / Hipertrofia':
-      return -250;
     default:
       return 0;
   }

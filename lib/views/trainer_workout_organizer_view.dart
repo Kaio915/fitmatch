@@ -4,8 +4,6 @@ import 'dart:convert';
 import '../core/app_refresh_notifier.dart';
 import '../services/auth_service.dart';
 
-enum _WorkoutEditTarget { plan, favorite }
-
 class TrainerWorkoutOrganizerView extends StatefulWidget {
   final int trainerId;
   final int studentId;
@@ -64,7 +62,6 @@ class _TrainerWorkoutOrganizerViewState
 
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _favoriteNameCtrl = TextEditingController();
-  final TextEditingController _planNameCtrl = TextEditingController();
   final TextEditingController _favoriteSearchCtrl = TextEditingController();
   final TextEditingController _customNameCtrl = TextEditingController();
   final ScrollController _pageScrollController = ScrollController();
@@ -84,7 +81,6 @@ class _TrainerWorkoutOrganizerViewState
   String _selectedTime = '';
   int? _editingPlanId;
   int? _editingFavoriteId;
-  _WorkoutEditTarget? _editingTarget;
   int? _editingCustomId;
   String _selectedCustomCategory = 'Categoria livre';
 
@@ -101,8 +97,6 @@ class _TrainerWorkoutOrganizerViewState
     _searchCtrl.clear();
     setState(() {
       _editingPlanId = null;
-      _editingTarget = null;
-      _planNameCtrl.clear();
       _editingFavoriteId = null;
       _editingCustomId = null;
       _selectedExercises.clear();
@@ -175,10 +169,6 @@ class _TrainerWorkoutOrganizerViewState
         return 'Plano Semanal';
       case 'MENSAL':
         return 'Plano Mensal';
-      case 'SEMESTRAL':
-        return 'Plano Semestral';
-      case 'ANUAL':
-        return 'Plano Anual';
       default:
         return 'Plano de treino';
     }
@@ -238,14 +228,13 @@ class _TrainerWorkoutOrganizerViewState
   }
 
   List<String> get _timeOptionsForSelectedDay {
-    final times =
-        _slotOptions
-            .where((slot) => (slot['dayName'] ?? '') == _selectedDay)
-            .map((slot) => (slot['time'] ?? '').trim())
-            .where((time) => time.isNotEmpty)
-            .toSet()
-            .toList()
-          ..sort();
+    final times = _slotOptions
+        .where((slot) => (slot['dayName'] ?? '') == _selectedDay)
+        .map((slot) => (slot['time'] ?? '').trim())
+        .where((time) => time.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
     return times;
   }
 
@@ -323,7 +312,6 @@ class _TrainerWorkoutOrganizerViewState
     AppRefreshNotifier.signal.removeListener(_onGlobalRefresh);
     _searchCtrl.dispose();
     _favoriteNameCtrl.dispose();
-    _planNameCtrl.dispose();
     _favoriteSearchCtrl.dispose();
     _customNameCtrl.dispose();
     _pageScrollController.dispose();
@@ -362,14 +350,12 @@ class _TrainerWorkoutOrganizerViewState
     final text = raw.trim();
     final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(text);
     if (match == null) return text;
-    final hh = (int.tryParse(match.group(1) ?? '') ?? 0).toString().padLeft(
-      2,
-      '0',
-    );
-    final mm = (int.tryParse(match.group(2) ?? '') ?? 0).toString().padLeft(
-      2,
-      '0',
-    );
+    final hh = (int.tryParse(match.group(1) ?? '') ?? 0)
+        .toString()
+        .padLeft(2, '0');
+    final mm = (int.tryParse(match.group(2) ?? '') ?? 0)
+        .toString()
+        .padLeft(2, '0');
     return '$hh:$mm';
   }
 
@@ -382,20 +368,6 @@ class _TrainerWorkoutOrganizerViewState
     final safeTime = time.trim();
     if (safeTime.isEmpty) return safeDay;
     return '$safeDay $safeTime';
-  }
-
-  String _planTitle({required String name, required String day}) {
-    final safeName = name.trim();
-    final safeDay = day.trim();
-    if (safeName.isEmpty) return safeDay;
-    if (safeDay.isEmpty) return safeName;
-
-    final normalizedName = _normalizeDayName(safeName);
-    final normalizedDay = _normalizeDayName(safeDay);
-    final endsWithDay = RegExp(
-      r'(?:^|[\s•·\-–—:|])' + RegExp.escape(normalizedDay) + r'$',
-    ).hasMatch(normalizedName);
-    return endsWithDay ? safeName : '$safeName • $safeDay';
   }
 
   List<Map<String, String>> get _approvedSlotOptions {
@@ -471,30 +443,76 @@ class _TrainerWorkoutOrganizerViewState
     final defaultName = timeLabel.isEmpty
         ? 'Treino de $dayName'
         : 'Treino de $dayName $timeLabel';
-    return await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _TextInputDialog(
-        title: 'Salvar como favorito',
-        initialValue: defaultName,
-        labelText: 'Nome do treino',
-        hintText: 'Ex.: Pernas iniciante',
-        confirmLabel: 'Salvar',
-      ),
-    );
+    final controller = TextEditingController(text: defaultName);
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('Salvar como favorito'),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Nome do treino',
+                hintText: 'Ex.: Pernas iniciante',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () =>
+                    Navigator.of(dialogContext).pop(controller.text.trim()),
+                child: const Text('Salvar'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<String?> _askCloneFavoriteName({required String currentName}) async {
     final base = currentName.trim().isEmpty ? 'Favorito' : currentName.trim();
-    return await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _TextInputDialog(
-        title: 'Clonar treino favorito',
-        initialValue: '$base (copia)',
-        labelText: 'Nome do novo treino',
-        hintText: 'Ex.: Treino para iniciantes 2',
-        confirmLabel: 'Clonar',
-      ),
-    );
+    final controller = TextEditingController(text: '$base (copia)');
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('Clonar treino favorito'),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Nome do novo treino',
+                hintText: 'Ex.: Treino para iniciantes 2',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: () =>
+                    Navigator.of(dialogContext).pop(controller.text.trim()),
+                child: const Text('Clonar'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<void> _loadData() async {
@@ -540,29 +558,6 @@ class _TrainerWorkoutOrganizerViewState
 
   String _exerciseKey(String name, String category) {
     return '${name.trim().toLowerCase()}|${category.trim().toLowerCase()}';
-  }
-
-  String _seriesRepsLabel(Map<String, String> ex) {
-    final sets = (ex['sets'] ?? '').trim();
-    final reps = (ex['reps'] ?? '').trim();
-    final tempo = (ex['tempo'] ?? '').trim();
-
-    final parts = <String>[];
-    if (sets.isNotEmpty) parts.add('$sets séries');
-    if (tempo.isNotEmpty) {
-      parts.add(tempo);
-    } else if (reps.isNotEmpty) {
-      parts.add('$reps reps');
-    }
-    return parts.join(' x ');
-  }
-
-  String _exerciseSummary(Map<String, String> ex) {
-    final name = ex['name'] ?? '';
-    final category = ex['category'] ?? 'Outros';
-    final detail = _seriesRepsLabel(ex);
-    if (detail.isEmpty) return '$name ($category)';
-    return '$name ($category) · $detail';
   }
 
   String _favoriteSignature(List<Map<String, String>> exercises) {
@@ -777,12 +772,6 @@ class _TrainerWorkoutOrganizerViewState
           _selectedExercises[_exerciseKey(newName, newCategory)] = {
             'name': newName,
             'category': newCategory,
-            if ((oldSelection['sets'] ?? '').isNotEmpty)
-              'sets': oldSelection['sets'] ?? '',
-            if ((oldSelection['reps'] ?? '').isNotEmpty)
-              'reps': oldSelection['reps'] ?? '',
-            if ((oldSelection['tempo'] ?? '').isNotEmpty)
-              'tempo': oldSelection['tempo'] ?? '',
           };
         }
       });
@@ -845,12 +834,6 @@ class _TrainerWorkoutOrganizerViewState
       list.add({
         'name': name,
         'category': category.isEmpty ? 'Outros' : category,
-        if ((item['sets'] ?? '').toString().trim().isNotEmpty)
-          'sets': (item['sets'] ?? '').toString().trim(),
-        if ((item['reps'] ?? '').toString().trim().isNotEmpty)
-          'reps': (item['reps'] ?? '').toString().trim(),
-        if ((item['tempo'] ?? '').toString().trim().isNotEmpty)
-          'tempo': (item['tempo'] ?? '').toString().trim(),
       });
     }
 
@@ -877,9 +860,6 @@ class _TrainerWorkoutOrganizerViewState
         _selectedExercises[key] = {
           'name': name.trim(),
           'category': category.trim().isEmpty ? 'Outros' : category.trim(),
-          'sets': '',
-          'reps': '',
-          'tempo': '',
         };
       }
     });
@@ -892,16 +872,7 @@ class _TrainerWorkoutOrganizerViewState
       final category = (exercise['category'] ?? 'Outros').trim();
       if (name.isEmpty) continue;
       final key = _exerciseKey(name, category);
-      next[key] = {
-        'name': name,
-        'category': category,
-        if ((exercise['sets'] ?? '').trim().isNotEmpty)
-          'sets': (exercise['sets'] ?? '').trim(),
-        if ((exercise['reps'] ?? '').trim().isNotEmpty)
-          'reps': (exercise['reps'] ?? '').trim(),
-        if ((exercise['tempo'] ?? '').trim().isNotEmpty)
-          'tempo': (exercise['tempo'] ?? '').trim(),
-      };
+      next[key] = {'name': name, 'category': category};
     }
     setState(() {
       _selectedExercises
@@ -911,14 +882,6 @@ class _TrainerWorkoutOrganizerViewState
   }
 
   Future<void> _savePlan() async {
-    if (_editingTarget == _WorkoutEditTarget.favorite) {
-      _showSnack(
-        'Finalize ou cancele a edição do favorito antes de salvar o treino do aluno.',
-        color: const Color(0xFF0B4DBA),
-      );
-      return;
-    }
-
     if (_selectedExercises.isEmpty) {
       _showSnack(
         'Selecione pelo menos um treino.',
@@ -936,7 +899,6 @@ class _TrainerWorkoutOrganizerViewState
           trainerId: widget.trainerId,
           studentId: widget.studentId,
           dayName: _selectedDay,
-          name: _planNameCtrl.text.trim(),
           time: _selectedTime,
           exercises: exercises,
         );
@@ -946,7 +908,6 @@ class _TrainerWorkoutOrganizerViewState
           studentId: widget.studentId,
           planId: _editingPlanId!,
           dayName: _selectedDay,
-          name: _planNameCtrl.text.trim(),
           time: _selectedTime,
           exercises: exercises,
         );
@@ -957,8 +918,6 @@ class _TrainerWorkoutOrganizerViewState
       if (!mounted) return;
       setState(() {
         _editingPlanId = null;
-        _editingTarget = null;
-        _planNameCtrl.clear();
         _selectedExercises.clear();
       });
 
@@ -974,20 +933,6 @@ class _TrainerWorkoutOrganizerViewState
     } finally {
       if (mounted) setState(() => _savingPlan = false);
     }
-  }
-
-  String _planSaveButtonLabel({required bool isMobile}) {
-    if (_editingTarget == _WorkoutEditTarget.favorite) {
-      return 'Edição de favorito ativa';
-    }
-
-    final action = _editingPlanId == null ? 'Salvar' : 'Atualizar';
-    final time = _selectedTime.trim();
-    if (isMobile) {
-      return '$action treino\n$_selectedDay $time'.trim();
-    }
-    if (time.isEmpty) return '$action treino de $_selectedDay';
-    return '$action treino de $_selectedDay $time';
   }
 
   Future<void> _refreshPlansOnly() async {
@@ -1054,9 +999,7 @@ class _TrainerWorkoutOrganizerViewState
       setState(() {
         _favorites = List<Map<String, dynamic>>.from(favorites);
         _editingFavoriteId = null;
-        _editingTarget = null;
         _favoriteNameCtrl.clear();
-        _selectedExercises.clear();
       });
 
       _showSnack('Favorito salvo com sucesso.', color: const Color(0xFF16A34A));
@@ -1241,7 +1184,6 @@ class _TrainerWorkoutOrganizerViewState
       if (_editingPlanId == planId) {
         setState(() {
           _editingPlanId = null;
-          _planNameCtrl.clear();
           _selectedExercises.clear();
         });
       }
@@ -1262,16 +1204,11 @@ class _TrainerWorkoutOrganizerViewState
 
     setState(() {
       _editingPlanId = id;
-      _editingFavoriteId = null;
-      _editingTarget = _WorkoutEditTarget.plan;
-      _favoriteNameCtrl.clear();
-      _planNameCtrl.text = (plan['name'] ?? '').toString().trim();
       if (_dayOptions.contains(day)) {
         _selectedDay = day;
       }
       final availableTimes = _timeOptionsForSelectedDay;
-      if (time.isNotEmpty &&
-          (availableTimes.isEmpty || availableTimes.contains(time))) {
+      if (time.isNotEmpty && (availableTimes.isEmpty || availableTimes.contains(time))) {
         _selectedTime = time;
       } else if (availableTimes.isNotEmpty) {
         _selectedTime = availableTimes.first;
@@ -1292,93 +1229,6 @@ class _TrainerWorkoutOrganizerViewState
     });
   }
 
-  Future<void> _renamePlan(Map<String, dynamic> plan) async {
-    final id = int.tryParse((plan['id'] ?? '').toString());
-    if (id == null) return;
-    final currentName = (plan['name'] ?? '').toString().trim();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _TextInputDialog(
-        title: 'Renomear treino',
-        initialValue: currentName.isEmpty ? 'Treino' : currentName,
-        labelText: 'Nome do treino',
-        hintText: 'Ex.: Treino A - Peito',
-        confirmLabel: 'Renomear',
-      ),
-    );
-    if (!mounted || name == null || name.trim().isEmpty) return;
-
-    try {
-      await AuthService.updateTrainerStudentWorkoutPlan(
-        trainerId: widget.trainerId,
-        studentId: widget.studentId,
-        planId: id,
-        dayName: (plan['dayName'] ?? '').toString(),
-        time: (plan['time'] ?? '').toString(),
-        name: name,
-        exercises: _extractExercises(plan['exercises']),
-      );
-      await _refreshPlansOnly();
-      if (mounted) {
-        _showSnack(
-          'Treino renomeado com sucesso.',
-          color: const Color(0xFF16A34A),
-        );
-      }
-    } catch (e) {
-      _showSnack(
-        e.toString().replaceFirst('Exception: ', ''),
-        color: const Color(0xFFEF4444),
-      );
-    }
-  }
-
-  Future<void> _clonePlan(Map<String, dynamic> plan) async {
-    final id = int.tryParse((plan['id'] ?? '').toString());
-    if (id == null) return;
-    final target = await _askApplyFavoriteSlot(
-      favoriteName: (plan['name'] ?? 'Treino').toString(),
-    );
-    if (!mounted || target == null) return;
-    final currentName = (plan['name'] ?? '').toString().trim();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => _TextInputDialog(
-        title: 'Clonar treino',
-        initialValue: currentName.isEmpty
-            ? 'Treino (cópia)'
-            : '$currentName (cópia)',
-        labelText: 'Nome do novo treino',
-        hintText: 'Ex.: Treino B',
-        confirmLabel: 'Clonar',
-      ),
-    );
-    if (!mounted || name == null || name.trim().isEmpty) return;
-
-    try {
-      await AuthService.cloneTrainerStudentWorkoutPlan(
-        trainerId: widget.trainerId,
-        studentId: widget.studentId,
-        planId: id,
-        dayName: (target['dayName'] ?? '').toString(),
-        time: (target['time'] ?? '').toString(),
-        name: name,
-      );
-      await _refreshPlansOnly();
-      if (mounted) {
-        _showSnack(
-          'Treino clonado com sucesso.',
-          color: const Color(0xFF16A34A),
-        );
-      }
-    } catch (e) {
-      _showSnack(
-        e.toString().replaceFirst('Exception: ', ''),
-        color: const Color(0xFFEF4444),
-      );
-    }
-  }
-
   void _startEditFavorite(Map<String, dynamic> favorite) {
     final id = int.tryParse((favorite['id'] ?? '').toString());
     final name = (favorite['name'] ?? '').toString();
@@ -1386,9 +1236,6 @@ class _TrainerWorkoutOrganizerViewState
 
     setState(() {
       _editingFavoriteId = id;
-      _editingPlanId = null;
-      _editingTarget = _WorkoutEditTarget.favorite;
-      _planNameCtrl.clear();
       _favoriteNameCtrl.text = name;
     });
     _applyExercises(exercises);
@@ -1578,8 +1425,8 @@ class _TrainerWorkoutOrganizerViewState
     }
 
     final currentExercises = existingPlan == null
-        ? <Map<String, String>>[]
-        : _extractExercises(existingPlan['exercises']);
+      ? <Map<String, String>>[]
+      : _extractExercises(existingPlan['exercises']);
     final replacementExercises = favoriteExercises;
 
     try {
@@ -1588,7 +1435,6 @@ class _TrainerWorkoutOrganizerViewState
           trainerId: widget.trainerId,
           studentId: widget.studentId,
           dayName: targetDay,
-          name: favoriteName,
           time: targetTime,
           exercises: replacementExercises,
         );
@@ -1607,7 +1453,6 @@ class _TrainerWorkoutOrganizerViewState
           studentId: widget.studentId,
           planId: planId,
           dayName: targetDay,
-          name: favoriteName,
           time: targetTime,
           exercises: replacementExercises,
         );
@@ -1621,15 +1466,11 @@ class _TrainerWorkoutOrganizerViewState
           _selectedDay = targetDay;
         }
         _selectedTime = targetTime;
-        _selectedExercises.clear();
-        _editingPlanId = null;
-        _editingTarget = null;
-        _planNameCtrl.clear();
       });
+      _applyExercises(replacementExercises);
 
       final targetLabel = _slotDisplayLabel(targetDay, targetTime);
-      final changed =
-          _favoriteSignature(currentExercises) !=
+      final changed = _favoriteSignature(currentExercises) !=
           _favoriteSignature(replacementExercises);
       if (existingPlan != null && !changed) {
         _showSnack(
@@ -1700,23 +1541,22 @@ class _TrainerWorkoutOrganizerViewState
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
-          if (MediaQuery.of(context).size.width >= 600)
-            IconButton(
-              onPressed: _onGlobalRefresh,
-              tooltip: 'Atualizar',
-              icon: Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Icon(
-                  Icons.refresh_rounded,
-                  size: 18,
-                  color: Colors.white,
-                ),
+          IconButton(
+            onPressed: _onGlobalRefresh,
+            tooltip: 'Atualizar',
+            icon: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Icon(
+                Icons.refresh_rounded,
+                size: 18,
+                color: Colors.white,
               ),
             ),
+          ),
           const SizedBox(width: 4),
         ],
       ),
@@ -1734,11 +1574,7 @@ class _TrainerWorkoutOrganizerViewState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Flex(
-                          direction: isMobile ? Axis.vertical : Axis.horizontal,
-                          crossAxisAlignment: isMobile
-                              ? CrossAxisAlignment.start
-                              : CrossAxisAlignment.center,
+                        Row(
                           children: [
                             Container(
                               width: 38,
@@ -1752,12 +1588,9 @@ class _TrainerWorkoutOrganizerViewState
                                 color: Color(0xFF1D4ED8),
                               ),
                             ),
-                            SizedBox(
-                              width: isMobile ? 0 : 10,
-                              height: isMobile ? 10 : 0,
-                            ),
-                            if (isMobile)
-                              Column(
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
@@ -1776,30 +1609,8 @@ class _TrainerWorkoutOrganizerViewState
                                     ),
                                   ),
                                 ],
-                              )
-                            else
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      widget.studentName,
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.black87,
-                                      ),
-                                    ),
-                                    const Text(
-                                      'Monte o treino por dia e horário permitidos do plano',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.black45,
-                                      ),
-                                    ),
-                                  ],
-                                ),
                               ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -1814,65 +1625,61 @@ class _TrainerWorkoutOrganizerViewState
                         const SizedBox(height: 6),
                         if (_planGroups.isNotEmpty)
                           ..._planGroups.map(
-                            (plan) => Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF8FAFC),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: const Color(0xFFE2E8F0),
-                                ),
-                              ),
-                              child: isMobile
-                                  ? Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          _planTypeLabel(plan['planType']),
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFF0F172A),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 6,
-                                          children: _planSlots(
-                                            plan,
-                                          ).map(_slotChip).toList(),
-                                        ),
-                                      ],
-                                    )
-                                  : Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        SizedBox(
-                                          width: 104,
-                                          child: Text(
-                                            _planTypeLabel(plan['planType']),
-                                            style: const TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: Color(0xFF0F172A),
-                                            ),
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: Wrap(
-                                            spacing: 6,
-                                            runSpacing: 6,
-                                            children: _planSlots(
-                                              plan,
-                                            ).map(_slotChip).toList(),
-                                          ),
-                                        ),
-                                      ],
+                            (plan) => Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 104,
+                                    child: Text(
+                                      _planTypeLabel(plan['planType']),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF0F172A),
+                                      ),
                                     ),
+                                  ),
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: _planSlots(plan)
+                                          .map(
+                                            (slot) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFECFDF3),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: const Color(0xFF86EFAC),
+                                    ),
+                                  ),
+                                              child: Text(
+                                                (slot['time'] ?? '')
+                                                        .toString()
+                                                        .trim()
+                                                        .isEmpty
+                                                    ? (slot['dayName'] ?? '')
+                                                        .toString()
+                                                    : '${slot["dayName"]} ${slot["time"]}',
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFF166534),
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           )
                         else
@@ -1896,16 +1703,6 @@ class _TrainerWorkoutOrganizerViewState
                             fontSize: 14,
                             fontWeight: FontWeight.w800,
                             color: Colors.black87,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _planNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nome do treino',
-                            hintText: 'Ex.: Treino A - Peito',
-                            border: OutlineInputBorder(),
-                            isDense: true,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -1951,8 +1748,7 @@ class _TrainerWorkoutOrganizerViewState
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               itemCount: _timeOptionsForSelectedDay.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(width: 6),
+                              separatorBuilder: (_, __) => const SizedBox(width: 6),
                               itemBuilder: (_, index) {
                                 final time = _timeOptionsForSelectedDay[index];
                                 final selected = _selectedTime == time;
@@ -2008,11 +1804,7 @@ class _TrainerWorkoutOrganizerViewState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Flex(
-                                direction: isMobile
-                                    ? Axis.vertical
-                                    : Axis.horizontal,
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              Row(
                                 children: [
                                   const Icon(
                                     Icons.add_circle_outline_rounded,
@@ -2080,7 +1872,7 @@ class _TrainerWorkoutOrganizerViewState
                                     );
                                   }
 
-                                  return LayoutBuilder(
+                                  return                                   LayoutBuilder(
                                     builder: (context, constraints) {
                                       final category = SizedBox(
                                         width: constraints.maxWidth < 280
@@ -2097,12 +1889,11 @@ class _TrainerWorkoutOrganizerViewState
                                                   controller: _customNameCtrl,
                                                   decoration:
                                                       const InputDecoration(
-                                                        hintText:
-                                                            'Nome do treino',
-                                                        border:
-                                                            OutlineInputBorder(),
-                                                        isDense: true,
-                                                      ),
+                                                    hintText: 'Nome do treino',
+                                                    border:
+                                                        OutlineInputBorder(),
+                                                    isDense: true,
+                                                  ),
                                                 ),
                                                 const SizedBox(height: 8),
                                                 category,
@@ -2112,15 +1903,15 @@ class _TrainerWorkoutOrganizerViewState
                                               children: [
                                                 Expanded(
                                                   child: TextField(
-                                                    controller: _customNameCtrl,
+                                                    controller:
+                                                        _customNameCtrl,
                                                     decoration:
                                                         const InputDecoration(
-                                                          hintText:
-                                                              'Nome do treino',
-                                                          border:
-                                                              OutlineInputBorder(),
-                                                          isDense: true,
-                                                        ),
+                                                      hintText: 'Nome do treino',
+                                                      border:
+                                                          OutlineInputBorder(),
+                                                      isDense: true,
+                                                    ),
                                                   ),
                                                 ),
                                                 const SizedBox(width: 8),
@@ -2332,84 +2123,86 @@ class _TrainerWorkoutOrganizerViewState
                         ),
                         if (_selectedExercises.isNotEmpty) ...[
                           const SizedBox(height: 10),
-                          ..._selectedExercises.entries.map((entry) {
-                            final ex = entry.value;
-                            return _SelectedExerciseTile(
-                              key: ValueKey(entry.key),
-                              exercise: ex,
-                              onRemove: () => _toggleExercise(
-                                ex['name'] ?? '',
-                                ex['category'] ?? 'Outros',
-                              ),
-                            );
-                          }),
-                        ],
-                        if (_selectedExercises.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  setState(() {
-                                    _selectedExercises.clear();
-                                    _editingPlanId = null;
-                                    _editingTarget = null;
-                                    _planNameCtrl.clear();
-                                  });
-                                },
-                                icon: const Icon(
-                                  Icons.restart_alt_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('Limpar seleção'),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: ElevatedButton.icon(
-                                  onPressed:
-                                      _savingPlan ||
-                                          _editingTarget ==
-                                              _WorkoutEditTarget.favorite
-                                      ? null
-                                      : _savePlan,
-                                  icon: _savingPlan
-                                      ? const SizedBox(
-                                          width: 14,
-                                          height: 14,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.save_rounded,
-                                          size: 16,
-                                        ),
-                                  label: Text(
-                                    _planSaveButtonLabel(isMobile: isMobile),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF0B4DBA),
-                                    foregroundColor: Colors.white,
-                                    minimumSize: isMobile
-                                        ? const Size(0, 52)
-                                        : null,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: isMobile ? 8 : 16,
-                                      vertical: isMobile ? 8 : 12,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: _selectedExercises.values
+                                .map(
+                                  (ex) => Chip(
+                                    label: Text(
+                                      '${ex["name"]} (${ex["category"]})',
                                     ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
+                                    onDeleted: () => _toggleExercise(
+                                      ex['name'] ?? '',
+                                      ex['category'] ?? 'Outros',
                                     ),
                                   ),
-                                ),
-                              ),
-                            ],
+                                )
+                                .toList(),
                           ),
                         ],
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _selectedExercises.clear();
+                                  _editingPlanId = null;
+                                });
+                              },
+                              icon: const Icon(
+                                Icons.restart_alt_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Limpar seleção'),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: _savingPlan ? null : _savePlan,
+                                icon: _savingPlan
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.save_rounded, size: 16),
+                                label: Text(
+                                  isMobile
+                                      ? '${_editingPlanId == null ? 'Salvar' : 'Atualizar'} treino\n$_selectedDay ${_selectedTime.trim()}'.trim()
+                                      : _editingPlanId == null
+                                      ? _selectedTime.trim().isEmpty
+                                          ? 'Salvar treino de $_selectedDay'
+                                          : 'Salvar treino de $_selectedDay $_selectedTime'
+                                      : _selectedTime.trim().isEmpty
+                                          ? 'Atualizar treino de $_selectedDay'
+                                          : 'Atualizar treino de $_selectedDay $_selectedTime',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0B4DBA),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: isMobile
+                                      ? const Size(0, 52)
+                                      : null,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isMobile ? 8 : 16,
+                                    vertical: isMobile ? 8 : 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -2476,9 +2269,7 @@ class _TrainerWorkoutOrganizerViewState
                                 onPressed: () {
                                   setState(() {
                                     _editingFavoriteId = null;
-                                    _editingTarget = null;
                                     _favoriteNameCtrl.clear();
-                                    _selectedExercises.clear();
                                   });
                                 },
                                 child: const Text('Cancelar edição'),
@@ -2500,15 +2291,11 @@ class _TrainerWorkoutOrganizerViewState
                             controller: _favoriteSearchCtrl,
                             decoration: InputDecoration(
                               hintText: 'Pesquisar favorito...',
-                              prefixIcon: const Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                              ),
+                              prefixIcon: const Icon(Icons.search_rounded, size: 20),
                               suffixIcon: _favoriteSearchText.isNotEmpty
                                   ? IconButton(
                                       icon: const Icon(Icons.close, size: 18),
-                                      onPressed: () =>
-                                          _favoriteSearchCtrl.clear(),
+                                      onPressed: () => _favoriteSearchCtrl.clear(),
                                     )
                                   : null,
                               border: OutlineInputBorder(
@@ -2518,220 +2305,198 @@ class _TrainerWorkoutOrganizerViewState
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Builder(
-                            builder: (context) {
-                              final filtered = _favorites.where((f) {
-                                if (_favoriteSearchText.isEmpty) return true;
-                                final name = (f['name'] ?? '')
-                                    .toString()
-                                    .toLowerCase();
-                                return name.contains(_favoriteSearchText);
-                              }).toList();
-                              if (filtered.isEmpty) {
-                                return const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8),
-                                  child: Text(
-                                    'Nenhum favorito encontrado.',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: Colors.black54,
-                                    ),
+                          Builder(builder: (context) {
+                            final filtered = _favorites.where((f) {
+                              if (_favoriteSearchText.isEmpty) return true;
+                              final name = (f['name'] ?? '').toString().toLowerCase();
+                              return name.contains(_favoriteSearchText);
+                            }).toList();
+                            if (filtered.isEmpty) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  'Nenhum favorito encontrado.',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: Colors.black54,
                                   ),
-                                );
-                              }
-                              return Column(
-                                children: filtered.map((favorite) {
-                                  final id = int.tryParse(
-                                    (favorite['id'] ?? '').toString(),
-                                  );
-                                  final name = (favorite['name'] ?? 'Favorito')
-                                      .toString();
-                                  final exercises = _extractExercises(
-                                    favorite['exercises'],
-                                  );
-                                  final cloning =
-                                      id != null &&
-                                      _cloningFavoriteIds.contains(id);
-                                  return Container(
-                                    margin: const EdgeInsets.only(bottom: 8),
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFFFBEB),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: const Color(0xFFFDE68A),
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                ),
+                              );
+                            }
+                            return Column(
+                            children: filtered.map((favorite) {
+                              final id = int.tryParse(
+                                (favorite['id'] ?? '').toString(),
+                              );
+                              final name = (favorite['name'] ?? 'Favorito')
+                                  .toString();
+                              final exercises = _extractExercises(
+                                favorite['exercises'],
+                              );
+                              final cloning =
+                                  id != null &&
+                                  _cloningFavoriteIds.contains(id);
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFBEB),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFFFDE68A),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    name,
-                                                    style: const TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    '${exercises.length} exercício(s)',
-                                                    style: const TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: Colors.black54,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            if (isMobile)
-                                              PopupMenuButton<String>(
-                                                icon: const Icon(
-                                                  Icons.more_vert,
-                                                ),
-                                                tooltip: 'Ações do favorito',
-                                                onSelected: (action) {
-                                                  switch (action) {
-                                                    case 'apply':
-                                                      _applyFavorite(favorite);
-                                                      break;
-                                                    case 'edit':
-                                                      _startEditFavorite(
-                                                        favorite,
-                                                      );
-                                                      break;
-                                                    case 'clone':
-                                                      if (id != null &&
-                                                          !cloning) {
-                                                        _cloneFavorite(
-                                                          favorite,
-                                                        );
-                                                      }
-                                                      break;
-                                                    case 'delete':
-                                                      if (id != null) {
-                                                        _deleteFavorite(id);
-                                                      }
-                                                      break;
-                                                  }
-                                                },
-                                                itemBuilder: (_) => [
-                                                  const PopupMenuItem(
-                                                    value: 'apply',
-                                                    child: Text('Aplicar'),
-                                                  ),
-                                                  const PopupMenuItem(
-                                                    value: 'edit',
-                                                    child: Text('Editar'),
-                                                  ),
-                                                  const PopupMenuItem(
-                                                    value: 'clone',
-                                                    child: Text('Clonar'),
-                                                  ),
-                                                  const PopupMenuItem(
-                                                    value: 'delete',
-                                                    child: Text('Excluir'),
-                                                  ),
-                                                ],
-                                              )
-                                            else
-                                              TextButton(
-                                                onPressed: () =>
-                                                    _applyFavorite(favorite),
-                                                child: const Text('Aplicar'),
-                                              ),
-                                            if (!isMobile)
-                                              TextButton(
-                                                onPressed: () =>
-                                                    _startEditFavorite(
-                                                      favorite,
-                                                    ),
-                                                child: const Text('Editar'),
-                                              ),
-                                            if (!isMobile)
-                                              TextButton(
-                                                onPressed: id == null || cloning
-                                                    ? null
-                                                    : () => _cloneFavorite(
-                                                        favorite,
-                                                      ),
-                                                child: cloning
-                                                    ? const SizedBox(
-                                                        width: 14,
-                                                        height: 14,
-                                                        child:
-                                                            CircularProgressIndicator(
-                                                              strokeWidth: 2,
-                                                            ),
-                                                      )
-                                                    : const Text('Clonar'),
-                                              ),
-                                            if (!isMobile)
-                                              IconButton(
-                                                onPressed: id == null
-                                                    ? null
-                                                    : () => _deleteFavorite(id),
-                                                icon: const Icon(
-                                                  Icons.delete_outline_rounded,
-                                                  size: 18,
-                                                  color: Color(0xFFB91C1C),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                               ),
-                                          ],
-                                        ),
-                                        if (exercises.isNotEmpty) ...[
-                                          const SizedBox(height: 8),
-                                          Wrap(
-                                            spacing: 6,
-                                            runSpacing: 6,
-                                            children: exercises
-                                                .map(
-                                                  (ex) => Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 8,
-                                                          vertical: 5,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                        0xFFF8FAFC,
-                                                      ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            8,
-                                                          ),
-                                                      border: Border.all(
-                                                        color: const Color(
-                                                          0xFFE2E8F0,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    child: Text(
-                                                      _exerciseSummary(ex),
-                                                      style: const TextStyle(
-                                                        fontSize: 11.5,
-                                                        color: Colors.black87,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                )
-                                                .toList(),
+                                              Text(
+                                                '${exercises.length} exercício(s)',
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: Colors.black54,
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ],
+                                        ),
+                                        if (isMobile)
+                                          PopupMenuButton<String>(
+                                            icon: const Icon(Icons.more_vert),
+                                            tooltip: 'Ações do favorito',
+                                            onSelected: (action) {
+                                              switch (action) {
+                                                case 'apply':
+                                                  _applyFavorite(favorite);
+                                                  break;
+                                                case 'edit':
+                                                  _startEditFavorite(favorite);
+                                                  break;
+                                                case 'clone':
+                                                  if (id != null && !cloning) {
+                                                    _cloneFavorite(favorite);
+                                                  }
+                                                  break;
+                                                case 'delete':
+                                                  if (id != null) {
+                                                    _deleteFavorite(id);
+                                                  }
+                                                  break;
+                                              }
+                                            },
+                                            itemBuilder: (_) => [
+                                              const PopupMenuItem(
+                                                value: 'apply',
+                                                child: Text('Aplicar'),
+                                              ),
+                                              const PopupMenuItem(
+                                                value: 'edit',
+                                                child: Text('Editar'),
+                                              ),
+                                              const PopupMenuItem(
+                                                value: 'clone',
+                                                child: Text('Clonar'),
+                                              ),
+                                              const PopupMenuItem(
+                                                value: 'delete',
+                                                child: Text('Excluir'),
+                                              ),
+                                            ],
+                                          )
+                                        else
+                                          TextButton(
+                                          onPressed: () =>
+                                              _applyFavorite(favorite),
+                                          child: const Text('Aplicar'),
+                                        ),
+                                        if (!isMobile) TextButton(
+                                          onPressed: () =>
+                                              _startEditFavorite(favorite),
+                                          child: const Text('Editar'),
+                                        ),
+                                        if (!isMobile) TextButton(
+                                          onPressed: id == null || cloning
+                                              ? null
+                                              : () => _cloneFavorite(favorite),
+                                          child: cloning
+                                              ? const SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Text('Clonar'),
+                                        ),
+                                        if (!isMobile) IconButton(
+                                          onPressed: id == null
+                                              ? null
+                                              : () => _deleteFavorite(id),
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: Color(0xFFB91C1C),
+                                          ),
+                                        ),
                                       ],
                                     ),
-                                  );
-                                }).toList(),
+                                    if (exercises.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: exercises
+                                            .map(
+                                              (ex) => Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0xFFF8FAFC,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                      0xFFE2E8F0,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '${ex["name"]} (${ex["category"]})',
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: Colors.black87,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               );
-                            },
-                          ),
+                            }).toList(),
+                          );
+                          }),
                         ],
                       ],
                     ),
@@ -2764,9 +2529,7 @@ class _TrainerWorkoutOrganizerViewState
                                 (plan['id'] ?? '').toString(),
                               );
                               final day = (plan['dayName'] ?? '').toString();
-                              final time = (plan['time'] ?? '')
-                                  .toString()
-                                  .trim();
+                              final time = (plan['time'] ?? '').toString().trim();
                               final exercises = _extractExercises(
                                 plan['exercises'],
                               );
@@ -2780,8 +2543,6 @@ class _TrainerWorkoutOrganizerViewState
                                   _savingPlanCardFavoriteKeys.contains(
                                     planCardKey,
                                   );
-                              final alreadyFavorite =
-                                  _hasFavoriteWithSameExercises(exercises);
                               return Container(
                                 margin: const EdgeInsets.only(bottom: 8),
                                 padding: const EdgeInsets.all(10),
@@ -2799,137 +2560,88 @@ class _TrainerWorkoutOrganizerViewState
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    LayoutBuilder(
-                                      builder: (context, constraints) {
-                                        final header = Row(
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 4,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFDBEAFE),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: Text(
-                                                _planTitle(
-                                                  name: (plan['name'] ?? '')
-                                                      .toString(),
-                                                  day: day,
-                                                ),
-                                                style: const TextStyle(
-                                                  color: Color(0xFF1D4ED8),
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 11.5,
-                                                ),
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFDBEAFE),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            day,
+                                            style: const TextStyle(
+                                              color: Color(0xFF1D4ED8),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ),
+                                        if (time.isNotEmpty) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFECFDF3),
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              time,
+                                              style: const TextStyle(
+                                                color: Color(0xFF166534),
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 11.5,
                                               ),
                                             ),
-                                            if (time.isNotEmpty) ...[
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 4,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(
-                                                    0xFFECFDF3,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        999,
-                                                      ),
-                                                ),
-                                                child: Text(
-                                                  time,
-                                                  style: const TextStyle(
-                                                    color: Color(0xFF166534),
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                            if (isOldPlan) ...[
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 4,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(
-                                                    0xFFE2E8F0,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        999,
-                                                      ),
-                                                ),
-                                                child: const Text(
-                                                  'Treino antigo',
-                                                  style: TextStyle(
-                                                    color: Color(0xFF334155),
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                            if (!isMobile) const Spacer(),
-                                            TextButton(
-                                              onPressed: isOldPlan
-                                                  ? null
-                                                  : () => _startEditPlan(plan),
-                                              child: const Text('Editar'),
+                                          ),
+                                        ],
+                                        if (isOldPlan) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 4,
                                             ),
-                                            TextButton(
-                                              onPressed: id == null
-                                                  ? null
-                                                  : () => _renamePlan(plan),
-                                              child: const Text('Renomear'),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFE2E8F0),
+                                              borderRadius: BorderRadius.circular(999),
                                             ),
-                                            IconButton(
-                                              onPressed: id == null
-                                                  ? null
-                                                  : () => _clonePlan(plan),
-                                              tooltip: 'Clonar treino',
-                                              icon: const Icon(
-                                                Icons.copy_rounded,
-                                                size: 18,
-                                                color: Color(0xFF2563EB),
+                                            child: const Text(
+                                              'Treino antigo',
+                                              style: TextStyle(
+                                                color: Color(0xFF334155),
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 11.5,
                                               ),
                                             ),
-                                            IconButton(
-                                              onPressed: id == null
-                                                  ? null
-                                                  : () => _deletePlan(id),
-                                              icon: const Icon(
-                                                Icons.delete_outline_rounded,
-                                                size: 18,
-                                                color: Color(0xFFB91C1C),
-                                              ),
-                                            ),
-                                          ],
-                                        );
-                                        if (!isMobile) return header;
-                                        return Wrap(
-                                          spacing: 4,
-                                          runSpacing: 2,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          children: header.children
-                                              .where(
-                                                (child) => child is! Spacer,
-                                              )
-                                              .toList(),
-                                        );
-                                      },
+                                          ),
+                                        ],
+                                        const Spacer(),
+                                        TextButton(
+                                          onPressed: isOldPlan
+                                              ? null
+                                              : () => _startEditPlan(plan),
+                                          child: const Text('Editar'),
+                                        ),
+                                        IconButton(
+                                          onPressed: id == null
+                                              ? null
+                                              : () => _deletePlan(id),
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: Color(0xFFB91C1C),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 6),
                                     Wrap(
@@ -2956,7 +2668,7 @@ class _TrainerWorkoutOrganizerViewState
                                                 ),
                                               ),
                                               child: Text(
-                                                _exerciseSummary(ex),
+                                                '${ex["name"]} (${ex["category"]})',
                                                 style: const TextStyle(
                                                   fontSize: 11.5,
                                                   color: Color(0xFF334155),
@@ -2980,47 +2692,34 @@ class _TrainerWorkoutOrganizerViewState
                                     const SizedBox(height: 8),
                                     Align(
                                       alignment: Alignment.centerLeft,
-                                      child: alreadyFavorite
-                                          ? OutlinedButton.icon(
-                                              onPressed: null,
-                                              icon: const Icon(
-                                                Icons.check_rounded,
+                                      child: ElevatedButton.icon(
+                                        onPressed: savingCardFavorite
+                                            ? null
+                                            : () => _savePlanAsFavorite(plan),
+                                        icon: savingCardFavorite
+                                            ? const SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons.favorite_rounded,
                                                 size: 16,
                                               ),
-                                              label: const Text(
-                                                'Já salvo como favorito',
-                                              ),
-                                            )
-                                          : ElevatedButton.icon(
-                                              onPressed: savingCardFavorite
-                                                  ? null
-                                                  : () => _savePlanAsFavorite(
-                                                      plan,
-                                                    ),
-                                              icon: savingCardFavorite
-                                                  ? const SizedBox(
-                                                      width: 14,
-                                                      height: 14,
-                                                      child:
-                                                          CircularProgressIndicator(
-                                                            strokeWidth: 2,
-                                                            color: Colors.white,
-                                                          ),
-                                                    )
-                                                  : const Icon(
-                                                      Icons.favorite_rounded,
-                                                      size: 16,
-                                                    ),
-                                              label: const Text(
-                                                'Salvar como favorito',
-                                              ),
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: const Color(
-                                                  0xFFD97706,
-                                                ),
-                                                foregroundColor: Colors.white,
-                                              ),
-                                            ),
+                                        label: const Text(
+                                          'Salvar como favorito',
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(
+                                            0xFFD97706,
+                                          ),
+                                          foregroundColor: Colors.white,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -3033,209 +2732,6 @@ class _TrainerWorkoutOrganizerViewState
                 ],
               ),
             ),
-    );
-  }
-}
-
-class _SelectedExerciseTile extends StatefulWidget {
-  final Map<String, String> exercise;
-  final VoidCallback onRemove;
-
-  const _SelectedExerciseTile({
-    super.key,
-    required this.exercise,
-    required this.onRemove,
-  });
-
-  @override
-  State<_SelectedExerciseTile> createState() => _SelectedExerciseTileState();
-}
-
-class _SelectedExerciseTileState extends State<_SelectedExerciseTile> {
-  late final TextEditingController _setsCtrl;
-  late final TextEditingController _repsCtrl;
-  late final TextEditingController _tempoCtrl;
-  late final FocusNode _setsFocus;
-  late final FocusNode _repsFocus;
-  late final FocusNode _tempoFocus;
-
-  @override
-  void initState() {
-    super.initState();
-    _setsCtrl = TextEditingController(text: widget.exercise['sets'] ?? '');
-    _repsCtrl = TextEditingController(text: widget.exercise['reps'] ?? '');
-    _tempoCtrl = TextEditingController(text: widget.exercise['tempo'] ?? '');
-    _setsFocus = FocusNode();
-    _repsFocus = FocusNode();
-    _tempoFocus = FocusNode();
-  }
-
-  @override
-  void dispose() {
-    _setsFocus.dispose();
-    _repsFocus.dispose();
-    _tempoFocus.dispose();
-    _setsCtrl.dispose();
-    _repsCtrl.dispose();
-    _tempoCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final name = widget.exercise['name'] ?? '';
-    final category = widget.exercise['category'] ?? 'Outros';
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '$name ($category)',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.black87,
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: widget.onRemove,
-                borderRadius: BorderRadius.circular(20),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.close_rounded,
-                    size: 18,
-                    color: Color(0xFFB91C1C),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _setsCtrl,
-                  focusNode: _setsFocus,
-                  onChanged: (value) {
-                    widget.exercise['sets'] = value.trim();
-                  },
-                  decoration: const InputDecoration(
-                    labelText: 'Séries',
-                    hintText: 'Ex: 3',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _repsCtrl,
-                  focusNode: _repsFocus,
-                  onChanged: (value) {
-                    widget.exercise['reps'] = value.trim();
-                  },
-                  decoration: const InputDecoration(
-                    labelText: 'Repetições',
-                    hintText: 'Ex: 12',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _tempoCtrl,
-            focusNode: _tempoFocus,
-            onChanged: (value) {
-              widget.exercise['tempo'] = value.trim();
-            },
-            decoration: const InputDecoration(
-              labelText: 'Tempo (exercícios por tempo)',
-              hintText: 'Ex: 1 min, 45 seg',
-              isDense: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TextInputDialog extends StatefulWidget {
-  final String title;
-  final String initialValue;
-  final String labelText;
-  final String hintText;
-  final String confirmLabel;
-
-  const _TextInputDialog({
-    required this.title,
-    required this.initialValue,
-    required this.labelText,
-    required this.hintText,
-    required this.confirmLabel,
-  });
-
-  @override
-  State<_TextInputDialog> createState() => _TextInputDialogState();
-}
-
-class _TextInputDialogState extends State<_TextInputDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialValue);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: InputDecoration(
-          labelText: widget.labelText,
-          hintText: widget.hintText,
-          border: const OutlineInputBorder(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        ElevatedButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: Text(widget.confirmLabel),
-        ),
-      ],
     );
   }
 }
