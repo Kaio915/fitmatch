@@ -35,8 +35,8 @@ String? normalizeObjective(String? objective) {
 /// Ajuste calórico (kcal) a aplicar sobre o Gasto Energético Total (GET).
 ///
 /// - Perder peso: défice de 500 kcal
-/// - Definição muscular: défice de 250 kcal
-/// - Hipertrofia: superávite de 250 kcal
+/// - Definição muscular: défice de 300 kcal
+/// - Hipertrofia: superávite de 300 kcal
 /// - Ganhar massa muscular / Aumentar força: superávite de 500 kcal
 /// - Demais objetivos: manutenção (0 kcal)
 int kcalAdjustmentForObjective(String objective) {
@@ -44,9 +44,9 @@ int kcalAdjustmentForObjective(String objective) {
     case 'Perder peso':
       return -500;
     case 'Definição muscular':
-      return -250;
+      return -300;
     case 'Hipertrofia':
-      return 250;
+      return 300;
     case 'Ganhar massa muscular':
     case 'Aumentar força':
       return 500;
