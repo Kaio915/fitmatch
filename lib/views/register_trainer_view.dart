@@ -283,22 +283,23 @@ class _RegisterTrainerViewState extends State<RegisterTrainerView> {
                               ),
                             ),
                             const Spacer(),
-                            IconButton(
-                              onPressed: _handleRefresh,
-                              tooltip: 'Atualizar',
-                              icon: Container(
-                                padding: const EdgeInsets.all(7),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF0B4DBA),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: const Icon(
-                                  Icons.refresh_rounded,
-                                  size: 18,
-                                  color: Colors.white,
+                            if (MediaQuery.of(context).size.width >= 600)
+                              IconButton(
+                                onPressed: _handleRefresh,
+                                tooltip: 'Atualizar',
+                                icon: Container(
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0B4DBA),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -792,6 +793,7 @@ class _RegisterTrainerViewState extends State<RegisterTrainerView> {
           DropdownButtonFormField<String>(
             initialValue: _especialidadeSelecionada,
             isExpanded: MediaQuery.of(context).size.width < 600,
+            menuMaxHeight: MediaQuery.of(context).size.height * 0.42,
             items: _especialidades
                 .map(
                   (e) => DropdownMenuItem(

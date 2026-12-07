@@ -11,6 +11,7 @@ import 'diet_control_view.dart';
 import '../widgets/fitmatch_logo.dart';
 import '../widgets/report_user_dialog.dart';
 import '../widgets/city_autocomplete_field.dart';
+import '../widgets/logout_confirmation_dialog.dart';
 
 // ─── Estado dos horários ──────────────────────────────────────────────────────
 // O personal GERENCIA os próprios horários.
@@ -19,6 +20,8 @@ import '../widgets/city_autocomplete_field.dart';
 // requested  → aluno fez uma solicitação (aguardando confirmação do personal)
 
 enum _SlotState { available, requested, unavailable }
+
+enum _ClearScope { selectedDay, allDays, cancel }
 
 class _Slot {
   final String time;
@@ -85,6 +88,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
   bool _loadingStudents = false;
   Timer? _dashboardRefreshTimer;
   final ScrollController _studentsScrollController = ScrollController();
+  final ScrollController _daysScrollController = ScrollController();
   List<Map<String, String>> _oneTimeManualBlocks = [];
   List<Map<String, String>> _oneTimeManualUnblocks = [];
   final Set<String> _weeklyManualBlockKeys = <String>{};
@@ -165,6 +169,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     AppRefreshNotifier.signal.removeListener(_onGlobalRefresh);
     _dashboardRefreshTimer?.cancel();
     _studentsScrollController.dispose();
+    _daysScrollController.dispose();
     _pageScrollController.dispose();
     super.dispose();
   }
@@ -338,7 +343,9 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
               .toUpperCase();
           if (planType == 'MENSAL' ||
               planType == 'DIARIO' ||
-              planType == 'SEMANAL') {
+              planType == 'SEMANAL' ||
+              planType == 'SEMESTRAL' ||
+              planType == 'ANUAL') {
             continue;
           }
           final studentName = (req['studentName'] ?? 'Aluno').toString().trim();
@@ -367,7 +374,9 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
               .toUpperCase();
           if (planType == 'MENSAL' ||
               planType == 'DIARIO' ||
-              planType == 'SEMANAL') {
+              planType == 'SEMANAL' ||
+              planType == 'SEMESTRAL' ||
+              planType == 'ANUAL') {
             continue;
           }
           final slots = _extractRequestSlots(req);
@@ -449,8 +458,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
         .toString()
         .trim()
         .toUpperCase();
-    final isMonthly =
-        normalizedPlanType == 'MENSAL' || normalizedPlanType.contains('MENSAL');
+    final isMonthly = _isRecurringWeeklyPlan(normalizedPlanType);
     final slotsText = isMonthly
         ? _requestSlotLabelsForAgenda(
             req,
@@ -597,130 +605,148 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
           vertical: 24,
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text(
-          'Editar Perfil',
-          style: TextStyle(fontWeight: FontWeight.w800),
+        title: Row(
+          children: [
+            IconButton(
+              onPressed: () => Navigator.pop(ctx),
+              tooltip: 'Voltar',
+              icon: const Icon(Icons.arrow_back),
+            ),
+            const Expanded(
+              child: Text(
+                'Editar Perfil',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
         ),
-        content: SizedBox(
-          width: isMobile ? 280 : null,
+        content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-            CityAutocompleteField(
-              initialValue: cidadeCtrl.text,
-              onChanged: (value) => cidadeCtrl.text = value,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _profileSpecialties.contains(especialidadeCtrl.text)
-                  ? especialidadeCtrl.text
-                  : null,
-              isExpanded: isMobile,
-              onChanged: (value) {
-                if (value != null) especialidadeCtrl.text = value;
-              },
-              items: _profileSpecialties
-                  .map(
-                        (value) => DropdownMenuItem(
-                          value: value,
-                          child: Text(
-                            value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  CityAutocompleteField(
+                    initialValue: cidadeCtrl.text,
+                    onChanged: (value) => cidadeCtrl.text = value,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue:
+                        _profileSpecialties.contains(especialidadeCtrl.text)
+                        ? especialidadeCtrl.text
+                        : null,
+                    isExpanded: isMobile,
+                    onChanged: (value) {
+                      if (value != null) especialidadeCtrl.text = value;
+                    },
+                    items: _profileSpecialties
+                        .map(
+                          (value) => DropdownMenuItem(
+                            value: value,
+                            child: Text(
+                              value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    decoration: const InputDecoration(
+                      labelText: 'Especialidade',
+                      prefixIcon: Icon(Icons.fitness_center_rounded),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: valorHoraCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Valor por hora (R\$)',
+                      prefixIcon: Icon(Icons.attach_money_rounded),
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: TextInputType.number,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: bioCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Biografia',
+                      prefixIcon: Icon(Icons.description_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    maxLines: 4,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Cancelar'),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          if (widget.trainerId == null) return;
+                          try {
+                            await AuthService.updateTrainerProfile(
+                              widget.trainerId!,
+                              cidade: cidadeCtrl.text.trim(),
+                              valorHora: valorHoraCtrl.text.trim(),
+                              especialidade: especialidadeCtrl.text.trim(),
+                              bio: bioCtrl.text.trim(),
+                            );
+                            setState(() {
+                              _editCidade = cidadeCtrl.text.trim();
+                              _editValorHora = valorHoraCtrl.text.trim();
+                              _editEspecialidade = especialidadeCtrl.text.trim();
+                              _editBio = bioCtrl.text.trim();
+                            });
+                            _showSnack(
+                              'Perfil atualizado!',
+                              icon: Icons.check_circle_rounded,
+                              color: const Color(0xFF059669),
+                            );
+                          } catch (e) {
+                            _showSnack(
+                              e.toString().replaceFirst('Exception: ', ''),
+                              icon: Icons.error_outline_rounded,
+                              color: const Color(0xFFEF4444),
+                            );
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0B4DBA),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
                           ),
                         ),
-                  )
-                  .toList(),
-              decoration: const InputDecoration(
-                labelText: 'Especialidade',
-                prefixIcon: Icon(Icons.fitness_center_rounded),
-                border: OutlineInputBorder(),
+                        child: const Text('Salvar'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: valorHoraCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Valor por hora (R\$)',
-                prefixIcon: Icon(Icons.attach_money_rounded),
-                border: OutlineInputBorder(),
-              ),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: bioCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Biografia',
-                prefixIcon: Icon(Icons.description_outlined),
-                border: OutlineInputBorder(),
-              ),
-              maxLines: 4,
-            ),
-            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              if (widget.trainerId == null) return;
-              try {
-                await AuthService.updateTrainerProfile(
-                  widget.trainerId!,
-                  cidade: cidadeCtrl.text.trim(),
-                  valorHora: valorHoraCtrl.text.trim(),
-                  especialidade: especialidadeCtrl.text.trim(),
-                  bio: bioCtrl.text.trim(),
-                );
-                setState(() {
-                  _editCidade = cidadeCtrl.text.trim();
-                  _editValorHora = valorHoraCtrl.text.trim();
-                  _editEspecialidade = especialidadeCtrl.text.trim();
-                  _editBio = bioCtrl.text.trim();
-                });
-                _showSnack(
-                  'Perfil atualizado!',
-                  icon: Icons.check_circle_rounded,
-                  color: const Color(0xFF059669),
-                );
-              } catch (e) {
-                _showSnack(
-                  e.toString().replaceFirst('Exception: ', ''),
-                  icon: Icons.error_outline_rounded,
-                  color: const Color(0xFFEF4444),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0B4DBA),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: const Text('Salvar'),
-          ),
-        ],
-      ),
     );
   }
 
   // Resumo de solicitações pendentes
-  List<Map<String, dynamic>> get _pendingRequests => _allTrainerRequests.where((
-    r,
-  ) {
-    final id = r['id'] is int
-        ? r['id'] as int
-        : int.tryParse((r['id'] ?? '').toString());
-    final hiddenByDb = r['hiddenForTrainer'] == true;
-    final hiddenLocally = id != null && _hiddenRequestIds.contains(id);
-    return (r['status'] ?? '') == 'PENDING' && !hiddenByDb && !hiddenLocally;
-  }).toList();
+  List<Map<String, dynamic>> get _pendingRequests =>
+      _allTrainerRequests.where((r) {
+        final id = r['id'] is int
+            ? r['id'] as int
+            : int.tryParse((r['id'] ?? '').toString());
+        final hiddenByDb =
+            r['hiddenForTrainer'] == true ||
+            r['hiddenForTrainer'].toString().toLowerCase() == 'true';
+        final hiddenLocally = id != null && _hiddenRequestIds.contains(id);
+        final status = (r['status'] ?? '').toString().trim().toUpperCase();
+        return status == 'PENDING' && !hiddenByDb && !hiddenLocally;
+      }).toList();
 
   int get _totalPending => _pendingRequests.length;
 
@@ -934,11 +960,50 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
   }
 
   DateTime _addOneMonthKeepingDay(DateTime date) {
-    final nextMonth = date.month == 12 ? 1 : date.month + 1;
-    final nextYear = date.month == 12 ? date.year + 1 : date.year;
-    final maxDayNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
-    final day = date.day <= maxDayNextMonth ? date.day : maxDayNextMonth;
-    return DateTime(nextYear, nextMonth, day, date.hour, date.minute);
+    return _addMonthsKeepingDay(date, 1);
+  }
+
+  DateTime _addMonthsKeepingDay(DateTime date, int months) {
+    final zeroBased = date.month - 1 + months;
+    final year = date.year + zeroBased ~/ 12;
+    final month = zeroBased % 12 + 1;
+    final maxDay = DateTime(year, month + 1, 0).day;
+    final day = date.day <= maxDay ? date.day : maxDay;
+    return DateTime(year, month, day, date.hour, date.minute);
+  }
+
+  DateTime _addYearsKeepingDay(DateTime date, int years) {
+    final year = date.year + years;
+    final month = date.month;
+    final maxDay = DateTime(year, month + 1, 0).day;
+    final day = date.day <= maxDay ? date.day : maxDay;
+    return DateTime(year, month, day, date.hour, date.minute);
+  }
+
+  bool _isRecurringWeeklyPlan(String planType) {
+    final normalized = planType.toUpperCase();
+    return normalized == 'MENSAL' ||
+        normalized == 'SEMESTRAL' ||
+        normalized == 'ANUAL';
+  }
+
+  DateTime _recurringCycleEndDate(DateTime firstStart, String planType) {
+    final normalized = planType.toUpperCase();
+    if (normalized == 'SEMESTRAL') {
+      return _addMonthsKeepingDay(
+        firstStart,
+        6,
+      ).subtract(const Duration(days: 1));
+    }
+    if (normalized == 'ANUAL') {
+      return _addYearsKeepingDay(
+        firstStart,
+        1,
+      ).subtract(const Duration(days: 1));
+    }
+    return _addOneMonthKeepingDay(
+      firstStart,
+    ).subtract(const Duration(days: 1));
   }
 
   String _toDateIso(DateTime value) {
@@ -1144,16 +1209,15 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     final approvedRequests = _allTrainerRequests.where((r) {
       final status = (r['status'] ?? '').toString().toUpperCase();
       final plan = (r['planType'] ?? 'DIARIO').toString().toUpperCase();
-      return status == 'APPROVED' && plan == 'MENSAL';
+      return status == 'APPROVED' && _isRecurringWeeklyPlan(plan);
     }).toList();
 
     for (final req in approvedRequests) {
+      final plan = (req['planType'] ?? 'DIARIO').toString().toUpperCase();
       final anchor = _requestWindowAnchor(req);
       final firstSession = _monthlyFirstSessionAt(req);
       if (firstSession == null) continue;
-      final cycleEndDate = _addOneMonthKeepingDay(
-        firstSession,
-      ).subtract(const Duration(days: 1));
+      final cycleEndDate = _recurringCycleEndDate(firstSession, plan);
       final windowEnd = DateTime(
         cycleEndDate.year,
         cycleEndDate.month,
@@ -1191,14 +1255,12 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
 
     for (final req in _pendingRequests) {
       final plan = (req['planType'] ?? 'DIARIO').toString().toUpperCase();
-      if (plan != 'MENSAL') continue;
+      if (!_isRecurringWeeklyPlan(plan)) continue;
 
       final anchor = _requestWindowAnchor(req);
       final firstSession = _monthlyFirstSessionAt(req);
       if (firstSession == null) continue;
-      final cycleEndDate = _addOneMonthKeepingDay(
-        firstSession,
-      ).subtract(const Duration(days: 1));
+      final cycleEndDate = _recurringCycleEndDate(firstSession, plan);
       final windowEnd = DateTime(
         cycleEndDate.year,
         cycleEndDate.month,
@@ -1388,7 +1450,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     for (final req in _allTrainerRequests) {
       final plan = (req['planType'] ?? 'DIARIO').toString().toUpperCase();
       final status = (req['status'] ?? '').toString().toUpperCase();
-      if (plan != 'MENSAL') continue;
+      if (!_isRecurringWeeklyPlan(plan)) continue;
       if (status != 'APPROVED' && status != 'PENDING') continue;
 
       final slots = _extractRequestSlots(req);
@@ -1452,7 +1514,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     final slots = _extractRequestSlots(req);
     if (slots.isEmpty) return const [];
 
-    if (planType != 'MENSAL' && !planType.contains('MENSAL')) {
+    if (!_isRecurringWeeklyPlan(planType)) {
       return slots.map((slot) {
         final dayName = (slot['dayName'] ?? '').toString().trim();
         final time = (slot['time'] ?? '').toString().trim();
@@ -1516,9 +1578,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     );
     final first = parsed.first;
     final firstAt = first['startAt'] as DateTime;
-    final cycleEndDate = _addOneMonthKeepingDay(
-      firstAt,
-    ).subtract(const Duration(days: 1));
+    final cycleEndDate = _recurringCycleEndDate(firstAt, planType);
     final windowEnd = DateTime(
       cycleEndDate.year,
       cycleEndDate.month,
@@ -2070,6 +2130,26 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     return blockedTimes;
   }
 
+  bool _hasRequestOverlayFor(int dayIndex, String time, {int? weekOffset}) {
+    return _dailyPendingOverlayFor(dayIndex, time, weekOffset: weekOffset) !=
+            null ||
+        _dailyApprovedOverlayFor(dayIndex, time, weekOffset: weekOffset) !=
+            null ||
+        _monthlyRequestOverlayFor(dayIndex, time, weekOffset: weekOffset) !=
+            null ||
+        _weeklyRequestOverlayFor(dayIndex, time, weekOffset: weekOffset) !=
+            null;
+  }
+
+  List<String> _manualClearableTimesForDay(int dayIndex, {int? weekOffset}) {
+    return _manualBlockedTimesForDay(dayIndex, weekOffset: weekOffset)
+        .where(
+          (time) =>
+              !_hasRequestOverlayFor(dayIndex, time, weekOffset: weekOffset),
+        )
+        .toList();
+  }
+
   Future<void> _showCloneDayDialog() async {
     if (widget.trainerId == null) return;
 
@@ -2289,7 +2369,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
     final dateIso = _toDateIso(selectedDate);
     final dateLabel = _formatDateLabel(selectedDate);
 
-    final blockedTimes = _manualBlockedTimesForDay(
+    final blockedTimes = _manualClearableTimesForDay(
       dayIndex,
       weekOffset: _agendaWeekOffset,
     ).toSet().toList()..sort();
@@ -2348,6 +2428,169 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
       if (!mounted) return;
       _showSnack(
         '$clearedCount horário${clearedCount > 1 ? 's' : ''} liberado${clearedCount > 1 ? 's' : ''} em $dayName ($dateLabel), somente nesta data.',
+        icon: Icons.check_circle_rounded,
+        color: const Color(0xFF16A34A),
+      );
+    } catch (e) {
+      _showSnack(
+        e.toString().replaceFirst(RegExp(r'^[A-Za-z]*Exception:\s*'), ''),
+        icon: Icons.error_outline_rounded,
+        color: const Color(0xFFEF4444),
+      );
+    } finally {
+      if (mounted) setState(() => _clearingDayBlocks = false);
+    }
+  }
+
+  Future<void> _onClearBlocksPressed() async {
+    if (widget.trainerId == null || _clearingDayBlocks) return;
+
+    final choice = await showDialog<_ClearScope>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpar bloqueios'),
+        content: const Text('Escolha o alcance da limpeza:'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _ClearScope.cancel),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, _ClearScope.allDays),
+            child: const Text('Todos os dias'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, _ClearScope.selectedDay),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Somente este dia'),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == _ClearScope.selectedDay) {
+      await _clearBlockedTimesForSelectedDate();
+    } else if (choice == _ClearScope.allDays) {
+      await _clearBlockedTimesForAllDays();
+    }
+  }
+
+  Future<void> _clearBlockedTimesForAllDays() async {
+    if (widget.trainerId == null || _clearingDayBlocks) return;
+
+    final blockedByDay = <String, List<String>>{};
+    for (int dayIndex = 0; dayIndex < _days.length; dayIndex++) {
+      final dayName = _days[dayIndex];
+      final daySlots = _schedule[dayName] ?? const <_Slot>[];
+      final times = <String>{};
+      for (final slot in daySlots) {
+        final isWeekly = _isWeeklyManualBlockFor(dayIndex, slot.time);
+        final isOneTime = _hasOneTimeManualBlockFor(
+          dayIndex,
+          slot.time,
+          weekOffset: _agendaWeekOffset,
+        );
+        if (!isWeekly && !isOneTime) continue;
+        if (_hasRequestOverlayFor(
+          dayIndex,
+          slot.time,
+          weekOffset: _agendaWeekOffset,
+        )) {
+          continue;
+        }
+        times.add(slot.time);
+      }
+      if (times.isNotEmpty) {
+        blockedByDay[dayName] = times.toList()..sort();
+      }
+    }
+
+    if (blockedByDay.isEmpty) {
+      _showSnack(
+        'Não há bloqueios manuais para limpar em nenhum dia.',
+        icon: Icons.info_outline_rounded,
+        color: const Color(0xFF64748B),
+      );
+      return;
+    }
+
+    final totalTimes = blockedByDay.values.fold<int>(
+      0,
+      (acc, times) => acc + times.length,
+    );
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpar bloqueios de todos os dias'),
+        content: Text(
+          'Deseja liberar $totalTimes horário${totalTimes > 1 ? 's' : ''} '
+          'em todos os dias da semana?\n\n'
+          'Os bloqueios semanais serão removidos de forma permanente e os '
+          'bloqueios pontuais desta semana também serão liberados.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Limpar todos'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    var clearedCount = 0;
+    setState(() => _clearingDayBlocks = true);
+    try {
+      for (final entry in blockedByDay.entries) {
+        final dayName = entry.key;
+        final dayIndex = _days.indexOf(dayName);
+        if (dayIndex < 0) continue;
+        final dateIso = _toDateIso(_dateForDayIndex(dayIndex));
+
+        for (final time in entry.value) {
+          if (_isWeeklyManualBlockFor(dayIndex, time)) {
+            await AuthService.unblockSlot(
+              widget.trainerId!,
+              dayName,
+              time,
+              repeatMode: 'WEEKLY',
+            );
+          }
+          if (_hasOneTimeManualBlockFor(
+            dayIndex,
+            time,
+            weekOffset: _agendaWeekOffset,
+          )) {
+            await AuthService.unblockSlot(
+              widget.trainerId!,
+              dayName,
+              time,
+              repeatMode: 'ONCE',
+              dateIso: dateIso,
+            );
+          }
+          clearedCount++;
+        }
+      }
+
+      await _loadSlots();
+
+      if (!mounted) return;
+      _showSnack(
+        '$clearedCount horário${clearedCount > 1 ? 's' : ''} liberado${clearedCount > 1 ? 's' : ''} em todos os dias.',
         icon: Icons.check_circle_rounded,
         color: const Color(0xFF16A34A),
       );
@@ -2458,8 +2701,9 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
   }
 
   Future<void> _undoLastBlock() async {
-    if (_blockHistory.isEmpty || _undoingBlock || widget.trainerId == null)
+    if (_blockHistory.isEmpty || _undoingBlock || widget.trainerId == null) {
       return;
+    }
     final lastAction = _blockHistory.last;
     setState(() => _undoingBlock = true);
     try {
@@ -2779,21 +3023,25 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
           children: [
             _buildTopBar(),
             Expanded(
-              child: SingleChildScrollView(
-                controller: _pageScrollController,
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 48),
-                child: Column(
-                  children: [
-                    _buildProfileCard(),
-                    const SizedBox(height: 20),
-                    _buildMyStudentsCard(),
-                    const SizedBox(height: 20),
-                    _buildReviewsCard(),
-                    const SizedBox(height: 20),
-                    _buildScheduleCard(),
-                    const SizedBox(height: 20),
-                    _buildRequestsCard(),
-                  ],
+              child: RefreshIndicator(
+                onRefresh: _loadAll,
+                child: SingleChildScrollView(
+                  controller: _pageScrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 48),
+                  child: Column(
+                    children: [
+                      _buildProfileCard(),
+                      const SizedBox(height: 20),
+                      _buildMyStudentsCard(),
+                      const SizedBox(height: 20),
+                      _buildReviewsCard(),
+                      const SizedBox(height: 20),
+                      _buildScheduleCard(),
+                      const SizedBox(height: 20),
+                      _buildRequestsCard(),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2806,6 +3054,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
   // ── Top bar ──────────────────────────────────────────────────────────────
 
   Widget _buildTopBar() {
+    final isMobile = MediaQuery.of(context).size.width < 600;
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -2832,14 +3081,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
               ),
               const Spacer(),
               IconButton(
-                onPressed: () async {
-                  await AuthService.clearSession();
-                  if (mounted) {
-                    Navigator.of(
-                      context,
-                    ).pushNamedAndRemoveUntil('/', (route) => false);
-                  }
-                },
+                onPressed: () => showLogoutConfirmationDialog(context),
                 icon: Container(
                   padding: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
@@ -2854,22 +3096,23 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                 ),
                 tooltip: 'Sair',
               ),
-              IconButton(
-                onPressed: _onGlobalRefresh,
-                tooltip: 'Atualizar',
-                icon: Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Icon(
-                    Icons.refresh_rounded,
-                    size: 18,
-                    color: Colors.white,
+              if (!isMobile)
+                IconButton(
+                  onPressed: _onGlobalRefresh,
+                  tooltip: 'Atualizar',
+                  icon: Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -3275,7 +3518,8 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                   const SizedBox(height: 14),
                 ],
                 // Info chips + botão editar
-                Row(
+                Flex(
+                  direction: Axis.horizontal,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
@@ -3383,6 +3627,10 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
           return 'Plano Semanal';
         case 'MENSAL':
           return 'Plano Mensal';
+        case 'SEMESTRAL':
+          return 'Plano Semestral';
+        case 'ANUAL':
+          return 'Plano Anual';
         default:
           return 'Aluno';
       }
@@ -3769,15 +4017,15 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                 else
                   SizedBox(
                     height: visibleStudents.length > 4
-                      ? 392
-                      : (visibleStudents.length * (isMobile ? 220 : 98))
-                          .toDouble(),
+                        ? 392
+                        : (visibleStudents.length * (isMobile ? 170 : 98))
+                              .toDouble(),
                     child: Scrollbar(
                       controller: _studentsScrollController,
                       thumbVisibility: visibleStudents.length > 4,
                       child: ListView.builder(
                         controller: _studentsScrollController,
-                        itemExtent: isMobile ? 220 : 98,
+                        itemExtent: isMobile ? 170 : 98,
                         itemCount: visibleStudents.length,
                         itemBuilder: (_, index) {
                           final student = visibleStudents[index];
@@ -4034,9 +4282,10 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                                                   ?.whereType<Map>()
                                                   .map(
                                                     (plan) =>
-                                                        Map<String, dynamic>.from(
-                                                          plan,
-                                                        ),
+                                                        Map<
+                                                          String,
+                                                          dynamic
+                                                        >.from(plan),
                                                   )
                                                   .toList() ??
                                               const [],
@@ -4128,54 +4377,113 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: const Color(0xFFFDE68A)),
                     ),
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              (rating['studentName'] ?? 'Aluno').toString(),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.black87,
+                        _ratingStudentAvatar(rating),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    (rating['studentName'] ?? 'Aluno').toString(),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 14,
+                                    color: Color(0xFFF59E0B),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    (rating['stars'] ?? 0).toString(),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const Spacer(),
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: Color(0xFFF59E0B),
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              (rating['stars'] ?? 0).toString(),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFFB45309),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if ((rating['comment'] ?? '')
-                            .toString()
-                            .trim()
-                            .isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            (rating['comment'] ?? '').toString(),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.black54,
-                            ),
+                              if ((rating['comment'] ?? '')
+                                  .toString()
+                                  .trim()
+                                  .isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  (rating['comment'] ?? '').toString(),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
               ],
             ),
+    );
+  }
+
+  // Exibe a foto do aluno que avaliou, com fallback para iniciais/ícone.
+  Widget _ratingStudentAvatar(Map<String, dynamic> rating) {
+    final studentId = rating['studentId'] is num
+        ? (rating['studentId'] as num).toInt()
+        : int.tryParse((rating['studentId'] ?? '').toString());
+    final studentName = (rating['studentName'] ?? '').toString().trim();
+
+    Widget fallback() {
+      if (studentName.isNotEmpty) {
+        final initials = studentName
+            .split(RegExp(r'\s+'))
+            .where((part) => part.isNotEmpty)
+            .take(2)
+            .map((part) => part[0].toUpperCase())
+            .join();
+        if (initials.isNotEmpty) {
+          return Text(
+            initials,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0B4DBA),
+            ),
+          );
+        }
+      }
+      return const Icon(
+        Icons.person_rounded,
+        color: Color(0xFF0B4DBA),
+        size: 18,
+      );
+    }
+
+    return CircleAvatar(
+      radius: 16,
+      backgroundColor: const Color(0xFFEEF4FD),
+      child: ClipOval(
+        child: studentId != null
+            ? Image.network(
+                AuthService.getUserPhotoUrl(studentId),
+                fit: BoxFit.cover,
+                width: 32,
+                height: 32,
+                errorBuilder: (_, __, ___) => fallback(),
+              )
+            : fallback(),
+      ),
     );
   }
 
@@ -4353,10 +4661,17 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
           ),
           const SizedBox(height: 8),
           // Seletor de dia
-          SizedBox(
-            height: 56,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
+          Scrollbar(
+            controller: _daysScrollController,
+            thumbVisibility: isMobile,
+            thickness: 3,
+            radius: const Radius.circular(8),
+            scrollbarOrientation: ScrollbarOrientation.bottom,
+            child: SizedBox(
+              height: 56,
+              child: ListView.separated(
+                controller: _daysScrollController,
+                scrollDirection: Axis.horizontal,
               itemCount: _days.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, i) {
@@ -4466,6 +4781,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                   ),
                 );
               },
+              ),
             ),
           ),
           const SizedBox(height: 14),
@@ -4535,7 +4851,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                           _applyingBlockRange ||
                           _clearingDayBlocks)
                       ? null
-                      : _clearBlockedTimesForSelectedDate,
+                      : _onClearBlocksPressed,
                   icon: _clearingDayBlocks
                       ? const SizedBox(
                           width: 14,
@@ -4783,6 +5099,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
   // ── Solicitações ──────────────────────────────────────────────────────────
 
   Widget _buildRequestsCard() {
+    final isMobile = MediaQuery.of(context).size.width < 600;
     return _SectionCard(
       title: 'Solicitações de Alunos',
       icon: Icons.inbox_rounded,
@@ -4815,14 +5132,17 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
               ),
             )
           : (() {
+              // Histórico completo: exibe TODAS as solicitações do personal,
+              // independente do status (PENDING, APPROVED ou REJECTED). Apenas
+              // itens removidos localmente pelo próprio personal nesta sessão
+              // (_hiddenRequestIds) ficam ocultos.
               final visibleRequests = _allTrainerRequests.where((req) {
                 final id = req['id'] is int
                     ? req['id'] as int
                     : int.tryParse((req['id'] ?? '').toString());
-                final hiddenByDb = req['hiddenForTrainer'] == true;
                 final hiddenLocally =
                     id != null && _hiddenRequestIds.contains(id);
-                return !hiddenByDb && !hiddenLocally;
+                return !hiddenLocally;
               }).toList();
 
               if (visibleRequests.isEmpty) {
@@ -4847,7 +5167,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Nenhuma solicitação pendente',
+                        'Nenhuma solicitação encontrada',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
@@ -4860,11 +5180,12 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                         style: TextStyle(fontSize: 12.5, color: Colors.black38),
                       ),
                       const SizedBox(height: 12),
-                      TextButton.icon(
-                        onPressed: _loadRequests,
-                        icon: const Icon(Icons.refresh, size: 16),
-                        label: const Text('Atualizar'),
-                      ),
+                      if (!isMobile)
+                        TextButton.icon(
+                          onPressed: _loadRequests,
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text('Atualizar'),
+                        ),
                     ],
                   ),
                 );
@@ -4875,13 +5196,16 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
                   for (final req in visibleRequests)
                     _RequestRow(
                       studentName: (req['studentName'] ?? 'Aluno').toString(),
+                      studentId: int.tryParse((req['studentId'] ?? '').toString()),
                       studentCidade: (req['studentCidade'] ?? '').toString(),
                       requestId: req['id'] is int
                           ? req['id'] as int
                           : int.tryParse(req['id'].toString()) ?? 0,
                       dayName: (req['dayName'] ?? '').toString(),
                       time: (req['time'] ?? '').toString(),
-                      status: (req['status'] ?? 'PENDING').toString(),
+                      status: (req['status'] ?? 'PENDING')
+                          .toString()
+                          .toUpperCase(),
                       studentBlocked: _blockedStudentIds.contains(
                         int.tryParse((req['studentId'] ?? '').toString()) ?? -1,
                       ),
@@ -5116,6 +5440,7 @@ class _TrainerDashboardViewState extends State<TrainerDashboardView> {
 
 class _RequestRow extends StatelessWidget {
   final String studentName;
+  final int? studentId;
   final String? studentCidade;
   final int requestId;
   final String dayName;
@@ -5137,6 +5462,7 @@ class _RequestRow extends StatelessWidget {
 
   const _RequestRow({
     required this.studentName,
+    required this.studentId,
     this.studentCidade,
     required this.requestId,
     required this.dayName,
@@ -5174,6 +5500,20 @@ class _RequestRow extends StatelessWidget {
           const Color(0xFFECFDF3),
           'Plano Mensal',
           Icons.calendar_month_rounded,
+        );
+      case 'SEMESTRAL':
+        return (
+          const Color(0xFF7C3AED),
+          const Color(0xFFF3E8FF),
+          'Plano Semestral',
+          Icons.date_range_rounded,
+        );
+      case 'ANUAL':
+        return (
+          const Color(0xFF0891B2),
+          const Color(0xFFE0F2FE),
+          'Plano Anual',
+          Icons.event_available_rounded,
         );
       default:
         return (
@@ -5286,11 +5626,50 @@ class _RequestRow extends StatelessWidget {
   }
 
   DateTime _addOneMonthKeepingDay(DateTime date) {
-    final nextMonth = date.month == 12 ? 1 : date.month + 1;
-    final nextYear = date.month == 12 ? date.year + 1 : date.year;
-    final maxDayNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
-    final day = date.day <= maxDayNextMonth ? date.day : maxDayNextMonth;
-    return DateTime(nextYear, nextMonth, day, date.hour, date.minute);
+    return _addMonthsKeepingDay(date, 1);
+  }
+
+  DateTime _addMonthsKeepingDay(DateTime date, int months) {
+    final zeroBased = date.month - 1 + months;
+    final year = date.year + zeroBased ~/ 12;
+    final month = zeroBased % 12 + 1;
+    final maxDay = DateTime(year, month + 1, 0).day;
+    final day = date.day <= maxDay ? date.day : maxDay;
+    return DateTime(year, month, day, date.hour, date.minute);
+  }
+
+  DateTime _addYearsKeepingDay(DateTime date, int years) {
+    final year = date.year + years;
+    final month = date.month;
+    final maxDay = DateTime(year, month + 1, 0).day;
+    final day = date.day <= maxDay ? date.day : maxDay;
+    return DateTime(year, month, day, date.hour, date.minute);
+  }
+
+  bool _isRecurringWeeklyPlan(String planType) {
+    final normalized = planType.toUpperCase();
+    return normalized == 'MENSAL' ||
+        normalized == 'SEMESTRAL' ||
+        normalized == 'ANUAL';
+  }
+
+  DateTime _recurringCycleEndDate(DateTime firstStart, String planType) {
+    final normalized = planType.toUpperCase();
+    if (normalized == 'SEMESTRAL') {
+      return _addMonthsKeepingDay(
+        firstStart,
+        6,
+      ).subtract(const Duration(days: 1));
+    }
+    if (normalized == 'ANUAL') {
+      return _addYearsKeepingDay(
+        firstStart,
+        1,
+      ).subtract(const Duration(days: 1));
+    }
+    return _addOneMonthKeepingDay(
+      firstStart,
+    ).subtract(const Duration(days: 1));
   }
 
   DateTime? _parseSlotDateMeta(
@@ -5356,7 +5735,7 @@ class _RequestRow extends StatelessWidget {
             {'dayName': dayName, 'time': time},
           ];
 
-    if (planType.toUpperCase() != 'MENSAL') {
+    if (!_isRecurringWeeklyPlan(planType)) {
       return slots.map((slot) {
         final d = (slot['dayName'] ?? '').toString().trim();
         final t = (slot['time'] ?? '').toString().trim();
@@ -5410,9 +5789,7 @@ class _RequestRow extends StatelessWidget {
     );
     final first = parsed.first;
     final firstAt = first['startAt'] as DateTime;
-    final cycleEndDate = _addOneMonthKeepingDay(
-      firstAt,
-    ).subtract(const Duration(days: 1));
+    final cycleEndDate = _recurringCycleEndDate(firstAt, planType);
     final windowEnd = DateTime(
       cycleEndDate.year,
       cycleEndDate.month,
@@ -5640,9 +6017,7 @@ class _RequestRow extends StatelessWidget {
           children: [
             Flex(
               direction: isMobile ? Axis.vertical : Axis.horizontal,
-              crossAxisAlignment: isMobile
-                  ? CrossAxisAlignment.stretch
-                  : CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 34,
@@ -5655,6 +6030,8 @@ class _RequestRow extends StatelessWidget {
                 ),
                 SizedBox(width: isMobile ? 0 : 12, height: isMobile ? 8 : 0),
                 Flexible(
+                  flex: isMobile ? 0 : 1,
+                  fit: FlexFit.loose,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -5774,43 +6151,6 @@ class _RequestRow extends StatelessWidget {
                       ],
                     ),
                   )
-                else
-                  OutlinedButton.icon(
-                    onPressed: studentBlocked ? onUnblockStudent : onBlockStudent,
-                    icon: Icon(
-                      studentBlocked
-                          ? Icons.lock_open_rounded
-                          : Icons.block_outlined,
-                      size: 14,
-                    ),
-                    label: Text(
-                      studentBlocked ? 'Desbloquear aluno' : 'Bloquear aluno',
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: studentBlocked
-                          ? const Color(0xFF0B4DBA)
-                          : const Color(0xFFB91C1C),
-                      backgroundColor: studentBlocked
-                          ? const Color(0xFFEFF6FF)
-                          : const Color(0xFFFEF2F2),
-                      side: BorderSide(
-                        color: studentBlocked
-                            ? const Color(0xFF93C5FD)
-                            : const Color(0xFFFCA5A5),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -5845,9 +6185,47 @@ class _RequestRow extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Wrap(
-              spacing: 10,
-              runSpacing: 10,
+              spacing: 8,
+              runSpacing: 8,
               children: [
+                if (!studentBanned)
+                  OutlinedButton.icon(
+                    onPressed: studentBlocked
+                        ? onUnblockStudent
+                        : onBlockStudent,
+                    icon: Icon(
+                      studentBlocked
+                          ? Icons.lock_open_rounded
+                          : Icons.block_outlined,
+                      size: 15,
+                    ),
+                    label: Text(
+                      studentBlocked
+                          ? 'Desbloquear aluno'
+                          : 'Bloquear aluno',
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: studentBlocked
+                          ? const Color(0xFF0B4DBA)
+                          : const Color(0xFFB91C1C),
+                      backgroundColor: studentBlocked
+                          ? const Color(0xFFEFF6FF)
+                          : const Color(0xFFFEF2F2),
+                      side: BorderSide(
+                        color: studentBlocked
+                            ? const Color(0xFF93C5FD)
+                            : const Color(0xFFFCA5A5),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
                 OutlinedButton.icon(
                   onPressed: onDelete,
                   icon: const Icon(Icons.delete_outline_rounded, size: 15),
@@ -5890,7 +6268,9 @@ class _RequestRow extends StatelessWidget {
                 ),
                 if (showChat)
                   OutlinedButton.icon(
-                    onPressed: onChat,
+                    onPressed: () {
+                      onChat();
+                    },
                     icon: const Icon(
                       Icons.chat_bubble_outline_rounded,
                       size: 15,
@@ -6050,6 +6430,7 @@ class _StudentRow extends StatelessWidget {
           SizedBox(width: isMobile ? 0 : 12, height: isMobile ? 8 : 0),
           Flexible(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -6137,19 +6518,91 @@ class _StudentRow extends StatelessWidget {
             runSpacing: 6,
             children: [
               if (!isMobile) ...[
-              if (onRemove != null) ...[
+                if (onRemove != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: onRemove,
+                    icon: const Icon(Icons.person_remove_rounded, size: 14),
+                    label: const Text(
+                      'Remover',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0B4DBA),
+                      side: const BorderSide(color: Color(0xFF0B4DBA)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onOrganizeWorkout != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: onOrganizeWorkout,
+                    icon: const Icon(Icons.fitness_center_rounded, size: 14),
+                    label: const Text(
+                      'Organizar treino',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF065F46),
+                      side: const BorderSide(color: Color(0xFF10B981)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 OutlinedButton.icon(
-                  onPressed: onRemove,
-                  icon: const Icon(Icons.person_remove_rounded, size: 14),
+                  onPressed: blocked ? onUnblock : onBlock,
+                  icon: Icon(
+                    blocked ? Icons.lock_open_rounded : Icons.block_outlined,
+                    size: 14,
+                  ),
+                  label: Text(
+                    blocked ? 'Desbloquear' : 'Bloquear',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: blocked
+                        ? const Color(0xFF0B4DBA)
+                        : const Color(0xFFB91C1C),
+                    side: BorderSide(
+                      color: blocked
+                          ? const Color(0xFF0B4DBA)
+                          : const Color(0xFFEF4444),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: onViewProfile,
+                  icon: const Icon(Icons.person_outline_rounded, size: 15),
                   label: const Text(
-                    'Remover',
-                    style: TextStyle(fontSize: 11.5),
+                    'Ver perfil',
+                    style: TextStyle(fontSize: 12),
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFF0B4DBA),
                     side: const BorderSide(color: Color(0xFF0B4DBA)),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 12,
                       vertical: 9,
                     ),
                     shape: RoundedRectangleBorder(
@@ -6158,18 +6611,16 @@ class _StudentRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-              ],
-              if (onOrganizeWorkout != null) ...[
                 OutlinedButton.icon(
-                  onPressed: onOrganizeWorkout,
-                  icon: const Icon(Icons.fitness_center_rounded, size: 14),
+                  onPressed: onReport,
+                  icon: const Icon(Icons.flag_outlined, size: 15),
                   label: const Text(
-                    'Organizar treino',
+                    'Denunciar',
                     style: TextStyle(fontSize: 11.5),
                   ),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF065F46),
-                    side: const BorderSide(color: Color(0xFF10B981)),
+                    foregroundColor: const Color(0xFFB42318),
+                    side: const BorderSide(color: Color(0xFFFCA5A5)),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 9,
@@ -6179,78 +6630,13 @@ class _StudentRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-              ],
-              OutlinedButton.icon(
-                onPressed: blocked ? onUnblock : onBlock,
-                icon: Icon(
-                  blocked ? Icons.lock_open_rounded : Icons.block_outlined,
-                  size: 14,
-                ),
-                label: Text(
-                  blocked ? 'Desbloquear' : 'Bloquear',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: blocked
-                      ? const Color(0xFF0B4DBA)
-                      : const Color(0xFFB91C1C),
-                  side: BorderSide(
-                    color: blocked
-                        ? const Color(0xFF0B4DBA)
-                        : const Color(0xFFEF4444),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 9,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: onViewProfile,
-                icon: const Icon(Icons.person_outline_rounded, size: 15),
-                label: const Text('Ver perfil', style: TextStyle(fontSize: 12)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF0B4DBA),
-                  side: const BorderSide(color: Color(0xFF0B4DBA)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: onReport,
-                icon: const Icon(Icons.flag_outlined, size: 15),
-                label: const Text(
-                  'Denunciar',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFB42318),
-                  side: const BorderSide(color: Color(0xFFFCA5A5)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 9,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
               ],
               if (onChat != null) ...[
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
-                  onPressed: onChat,
+                  onPressed: () {
+                    onChat?.call();
+                  },
                   icon: const Icon(Icons.chat_bubble_outline_rounded, size: 15),
                   label: const Text('Chat', style: TextStyle(fontSize: 12.5)),
                   style: ElevatedButton.styleFrom(
@@ -6282,6 +6668,10 @@ class _StudentRow extends StatelessWidget {
         return 'Plano Semanal';
       case 'MENSAL':
         return 'Plano Mensal';
+      case 'SEMESTRAL':
+        return 'Plano Semestral';
+      case 'ANUAL':
+        return 'Plano Anual';
       default:
         return 'Aluno';
     }
@@ -6363,11 +6753,50 @@ class _StudentRow extends StatelessWidget {
   }
 
   DateTime _addOneMonthKeepingDay(DateTime date) {
-    final nextMonth = date.month == 12 ? 1 : date.month + 1;
-    final nextYear = date.month == 12 ? date.year + 1 : date.year;
-    final maxDayNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
-    final day = date.day <= maxDayNextMonth ? date.day : maxDayNextMonth;
-    return DateTime(nextYear, nextMonth, day, date.hour, date.minute);
+    return _addMonthsKeepingDay(date, 1);
+  }
+
+  DateTime _addMonthsKeepingDay(DateTime date, int months) {
+    final zeroBased = date.month - 1 + months;
+    final year = date.year + zeroBased ~/ 12;
+    final month = zeroBased % 12 + 1;
+    final maxDay = DateTime(year, month + 1, 0).day;
+    final day = date.day <= maxDay ? date.day : maxDay;
+    return DateTime(year, month, day, date.hour, date.minute);
+  }
+
+  DateTime _addYearsKeepingDay(DateTime date, int years) {
+    final year = date.year + years;
+    final month = date.month;
+    final maxDay = DateTime(year, month + 1, 0).day;
+    final day = date.day <= maxDay ? date.day : maxDay;
+    return DateTime(year, month, day, date.hour, date.minute);
+  }
+
+  bool _isRecurringWeeklyPlan(String planType) {
+    final normalized = planType.toUpperCase();
+    return normalized == 'MENSAL' ||
+        normalized == 'SEMESTRAL' ||
+        normalized == 'ANUAL';
+  }
+
+  DateTime _recurringCycleEndDate(DateTime firstStart, String planType) {
+    final normalized = planType.toUpperCase();
+    if (normalized == 'SEMESTRAL') {
+      return _addMonthsKeepingDay(
+        firstStart,
+        6,
+      ).subtract(const Duration(days: 1));
+    }
+    if (normalized == 'ANUAL') {
+      return _addYearsKeepingDay(
+        firstStart,
+        1,
+      ).subtract(const Duration(days: 1));
+    }
+    return _addOneMonthKeepingDay(
+      firstStart,
+    ).subtract(const Duration(days: 1));
   }
 
   String _formatDateLabel(DateTime date) {
@@ -6413,7 +6842,10 @@ class _StudentRow extends StatelessWidget {
     return null;
   }
 
-  List<String> _monthlySummaryLabels(List<Map<String, String>> slots) {
+  List<String> _monthlySummaryLabels(
+    List<Map<String, String>> slots, {
+    String planType = 'MENSAL',
+  }) {
     if (slots.isEmpty) return const [];
 
     final anchor = DateTime.now();
@@ -6465,9 +6897,7 @@ class _StudentRow extends StatelessWidget {
     );
     final first = parsed.first;
     final firstAt = first['startAt'] as DateTime;
-    final cycleEndDate = _addOneMonthKeepingDay(
-      firstAt,
-    ).subtract(const Duration(days: 1));
+    final cycleEndDate = _recurringCycleEndDate(firstAt, planType);
     final windowEnd = DateTime(
       cycleEndDate.year,
       cycleEndDate.month,
@@ -6570,8 +7000,9 @@ class _StudentRow extends StatelessWidget {
             )
             .toList();
 
-        final labels = normalizedPlanType == 'MENSAL'
-            ? _monthlySummaryLabels(slots)
+        final normalized = normalizedPlanType ?? 'DIARIO';
+        final labels = _isRecurringWeeklyPlan(normalized)
+            ? _monthlySummaryLabels(slots, planType: normalized)
             : slots.map((slot) {
                 final slotDay = (slot['dayName'] ?? '').trim();
                 final slotTime = (slot['time'] ?? '').trim();
@@ -6789,10 +7220,7 @@ class _SectionCard extends StatelessWidget {
                   ),
                 ),
               if (trailing != null) ...[
-                if (isMobile)
-                  const SizedBox(width: 8)
-                else
-                  const Spacer(),
+                if (isMobile) const SizedBox(width: 8) else const Spacer(),
                 trailing!,
               ],
             ],
@@ -6901,9 +7329,7 @@ class _DashSlotTile extends StatelessWidget {
                     (slot.studentName ?? '').trim().isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isMobile ? 2 : 6,
-                    ),
+                    padding: EdgeInsets.symmetric(horizontal: isMobile ? 2 : 6),
                     child: Text(
                       slot.studentName!,
                       maxLines: 1,
