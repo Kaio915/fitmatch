@@ -104,72 +104,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     {'type': 'DIARIO', 'label': 'Diário', 'sub': 'Mesmo dia'},
     {'type': 'SEMANAL', 'label': 'Semanal', 'sub': 'Recorrente'},
     {'type': 'MENSAL', 'label': 'Mensal', 'sub': 'Por 1 mês'},
-    {'type': 'SEMESTRAL', 'label': 'Semestral', 'sub': 'Por 6 meses'},
-    {'type': 'ANUAL', 'label': 'Anual', 'sub': 'Por 1 ano'},
   ];
-
-  Widget _buildPlanOptionCard(
-    Map<String, String> option, {
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFDBEAFE) : const Color(0xFFF9FAFB),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected
-                ? const Color(0xFF1D4ED8)
-                : const Color(0xFFE5E7EB),
-            width: isSelected ? 1.8 : 1,
-          ),
-        ),
-        child: Column(
-          children: [
-            Text(
-              option['label']!,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: isSelected
-                    ? const Color(0xFF1D4ED8)
-                    : const Color(0xFF374151),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              option['sub']!,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 10,
-                color: isSelected
-                    ? const Color(0xFF1D4ED8)
-                    : const Color(0xFF9CA3AF),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static const Map<String, String> _planInfoTexts = {
-    'DIARIO':
-        'Plano diário: Permite selecionar horários avulsos apenas para um único dia. Ex: Escolher dia 12/10 às 18:00 (ou 18:00 e 19:00 do mesmo dia) para treinar somente nessa data.',
-    'SEMANAL':
-        'Plano semanal: Permite selecionar horários em diferentes dias dentro de um período de 7 dias a partir do primeiro horário escolhido. Ex: Escolher Seg (12/10) às 18:00, Qua (14/10) às 19:00 e Sex (16/10) às 18:00.',
-    'MENSAL':
-        'Plano mensal: Você não precisa marcar todos os dias do mês! Basta escolher seus dias e horários apenas uma vez e eles se repetirão automaticamente por 1 mês inteiro, sendo a última data exibida o último dia do seu plano. Ex: Ao marcar apenas uma Segunda (12/10) e uma Quarta (14/10) às 18:00, o sistema já agendará todas as segundas e quartas seguintes às 18:00 até a data final do plano (11/11).',
-    'SEMESTRAL':
-        'Plano semestral: Você não precisa marcar todos os dias! Basta escolher seus dias e horários apenas uma vez e eles se repetirão automaticamente por 6 meses, sendo a última data exibida o último dia do seu plano. Ex: Ao marcar apenas uma Segunda e uma Quarta às 18:00, o sistema já agendará todas as segundas e quartas seguintes às 18:00 até a data final do plano.',
-    'ANUAL':
-        'Plano anual: Você não precisa marcar todos os dias! Basta escolher seus dias e horários apenas uma vez e eles se repetirão automaticamente por 1 ano, sendo a última data exibida o último dia do seu plano. Ex: Ao marcar apenas uma Segunda e uma Quarta às 18:00, o sistema já agendará todas as segundas e quartas seguintes às 18:00 até a data final do plano.',
-  };
 
   String _normalizeDayName(String raw) {
     final source = raw
@@ -550,14 +485,14 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
       }
 
       final planType = (req['planType'] ?? 'DIARIO').toString().toUpperCase();
-      if (planType != 'SEMANAL' && !_isRecurringWeeklyPlan(planType)) {
+      if (planType != 'SEMANAL' && planType != 'MENSAL') {
         continue;
       }
 
-      final monthlyWindow = _isRecurringWeeklyPlan(planType)
+      final monthlyWindow = planType == 'MENSAL'
           ? _monthlyCycleWindowForRequest(req)
           : null;
-      if (_isRecurringWeeklyPlan(planType) && monthlyWindow == null) {
+      if (planType == 'MENSAL' && monthlyWindow == null) {
         continue;
       }
 
@@ -618,7 +553,6 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     final slots = _requestSlotsFromData(req);
     if (slots.isEmpty) return null;
 
-    final planType = (req['planType'] ?? 'MENSAL').toString().toUpperCase();
     final anchor =
         DateTime.tryParse((req['createdAt'] ?? '').toString()) ??
         _requestAnchorForAvailability(req);
@@ -633,7 +567,9 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     }
 
     if (firstStart == null) return null;
-    final cycleEndDate = _recurringCycleEndDate(firstStart, planType);
+    final cycleEndDate = _addOneMonthKeepingDay(
+      firstStart,
+    ).subtract(const Duration(days: 1));
     return (
       start: firstStart,
       end: DateTime(
@@ -721,7 +657,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
         continue;
       }
 
-      if (_isRecurringWeeklyPlan(planType)) {
+      if (planType == 'MENSAL') {
         final anchor =
             DateTime.tryParse((req['createdAt'] ?? '').toString()) ??
             _requestAnchorForAvailability(req);
@@ -758,10 +694,6 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
         ? 'Plano Semanal'
         : planType == 'MENSAL'
         ? 'Plano Mensal'
-        : planType == 'SEMESTRAL'
-        ? 'Plano Semestral'
-        : planType == 'ANUAL'
-        ? 'Plano Anual'
         : 'Plano Diário';
 
     final orderedSlots = List<Map<String, String>>.from(selectedSlots)
@@ -774,12 +706,8 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
         return (a['time'] ?? '').compareTo(b['time'] ?? '');
       });
 
-    final slotsText = _isRecurringWeeklyPlan(planType)
-        ? _monthlySelectionSummaryLabels(
-            orderedSlots,
-            forChat: true,
-            planType: planType,
-          ).join('\n')
+    final slotsText = planType.toUpperCase() == 'MENSAL'
+        ? _monthlySelectionSummaryLabels(orderedSlots, forChat: true).join('\n')
         : orderedSlots
               .map((s) {
                 final dayName = (s['dayName'] ?? '').trim();
@@ -856,8 +784,10 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     final normalizedPlan = planType.toUpperCase();
     final base = _dateOnly(anchor ?? DateTime.now());
 
-    if (_isRecurringWeeklyPlan(normalizedPlan)) {
-      final endDate = _recurringCycleEndDate(base, normalizedPlan);
+    if (normalizedPlan == 'MENSAL') {
+      final endDate = _addOneMonthKeepingDay(
+        base,
+      ).subtract(const Duration(days: 1));
       return DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59);
     }
 
@@ -871,8 +801,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
   }) {
     final normalizedPlan = planType.toUpperCase();
     final effectiveSelections = selections ?? _inlineSelectedSlots;
-    if (normalizedPlan != 'SEMANAL' &&
-        !_isRecurringWeeklyPlan(normalizedPlan)) {
+    if (normalizedPlan != 'SEMANAL' && normalizedPlan != 'MENSAL') {
       return _dateOnly(fallback ?? DateTime.now());
     }
 
@@ -891,7 +820,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     DateTime? anchor,
   }) {
     final normalizedPlan = planType.toUpperCase();
-    if (!_isRecurringWeeklyPlan(normalizedPlan)) {
+    if (normalizedPlan != 'MENSAL') {
       return true;
     }
     final start = _dateOnly(anchor ?? DateTime.now());
@@ -1003,63 +932,11 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
   }
 
   DateTime _addOneMonthKeepingDay(DateTime date) {
-    return _addMonthsKeepingDay(date, 1);
-  }
-
-  DateTime _addMonthsKeepingDay(DateTime date, int months) {
-    final zeroBased = date.month - 1 + months;
-    final year = date.year + zeroBased ~/ 12;
-    final month = zeroBased % 12 + 1;
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = date.day <= maxDay ? date.day : maxDay;
-    return DateTime(year, month, day, date.hour, date.minute);
-  }
-
-  DateTime _addYearsKeepingDay(DateTime date, int years) {
-    final year = date.year + years;
-    final month = date.month;
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = date.day <= maxDay ? date.day : maxDay;
-    return DateTime(year, month, day, date.hour, date.minute);
-  }
-
-  bool _isRecurringWeeklyPlan(String planType) {
-    final normalized = planType.toUpperCase();
-    return normalized == 'MENSAL' ||
-        normalized == 'SEMESTRAL' ||
-        normalized == 'ANUAL';
-  }
-
-  String _planNameLower(String planType) {
-    switch (planType.toUpperCase()) {
-      case 'SEMANAL':
-        return 'semanal';
-      case 'MENSAL':
-        return 'mensal';
-      case 'SEMESTRAL':
-        return 'semestral';
-      case 'ANUAL':
-        return 'anual';
-      default:
-        return 'diário';
-    }
-  }
-
-  DateTime _recurringCycleEndDate(DateTime firstStart, String planType) {
-    final normalized = planType.toUpperCase();
-    if (normalized == 'SEMESTRAL') {
-      return _addMonthsKeepingDay(
-        firstStart,
-        6,
-      ).subtract(const Duration(days: 1));
-    }
-    if (normalized == 'ANUAL') {
-      return _addYearsKeepingDay(
-        firstStart,
-        1,
-      ).subtract(const Duration(days: 1));
-    }
-    return _addOneMonthKeepingDay(firstStart).subtract(const Duration(days: 1));
+    final nextMonth = date.month == 12 ? 1 : date.month + 1;
+    final nextYear = date.month == 12 ? date.year + 1 : date.year;
+    final maxDayNextMonth = DateTime(nextYear, nextMonth + 1, 0).day;
+    final day = date.day <= maxDayNextMonth ? date.day : maxDayNextMonth;
+    return DateTime(nextYear, nextMonth, day, date.hour, date.minute);
   }
 
   DateTime? _selectionDateTime(Map<String, String> selection) {
@@ -1108,7 +985,6 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
   List<String> _monthlySelectionSummaryLabels(
     List<Map<String, String>> selections, {
     bool forChat = false,
-    String planType = 'MENSAL',
   }) {
     if (selections.isEmpty) return const [];
 
@@ -1145,7 +1021,9 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     );
     final first = parsed.first;
     final firstDate = first['date'] as DateTime;
-    final cycleEndDate = _recurringCycleEndDate(firstDate, planType);
+    final cycleEndDate = _addOneMonthKeepingDay(
+      firstDate,
+    ).subtract(const Duration(days: 1));
     final windowEnd = DateTime(
       cycleEndDate.year,
       cycleEndDate.month,
@@ -2013,6 +1891,14 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
         }).toList();
       }
     });
+
+    if (nextType.toUpperCase() == 'SEMANAL') {
+      _showSnack(
+        'Plano semanal permite selecionar horários em até 7 dias a partir do primeiro horário escolhido.',
+        icon: Icons.event_repeat_rounded,
+        color: const Color(0xFF0B4DBA),
+      );
+    }
   }
 
   /// Retorna as datas em que o horário recorrente de um plano MENSAL vai
@@ -2023,7 +1909,6 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     String time, {
     required DateTime anchor,
     required DateTime slotDate,
-    String planType = 'MENSAL',
   }) {
     final normalizedDay = _normalizeDayName(dayName);
     if (!_days.contains(normalizedDay)) return [];
@@ -2031,7 +1916,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     final hm = _parseHourMinute(time);
     if (hm == null) return [];
 
-    final windowEnd = _selectionWindowEnd(planType, anchor: anchor);
+    final windowEnd = _selectionWindowEnd('MENSAL', anchor: anchor);
     final start = _dateOnly(anchor);
     final conflicts = <DateTime>[];
 
@@ -2203,7 +2088,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
       }
     }
 
-    if (_isRecurringWeeklyPlan(_inlinePlanType)) {
+    if (_inlinePlanType.toUpperCase() == 'MENSAL') {
       final normalizedTargetDay = _normalizeDayName(dayName);
       for (final s in _inlineSelectedSlots) {
         final sDay = _normalizeDayName((s['dayName'] ?? '').toString());
@@ -2213,7 +2098,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
         final sDateIso = sIso.length >= 10 ? sIso.substring(0, 10) : sIso;
         if (sDateIso.isNotEmpty && sDateIso != resolvedDateIso) {
           _showSnack(
-            'No plano ${_planNameLower(_inlinePlanType)}, selecione horários do mesmo dia da semana na mesma data.',
+            'No plano mensal, selecione horários do mesmo dia da semana na mesma data.',
             icon: Icons.info_outline_rounded,
             color: const Color(0xFF0B4DBA),
           );
@@ -2228,7 +2113,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
 
       if (selectedWeekdays > 7) {
         _showSnack(
-          'Plano ${_planNameLower(_inlinePlanType)} permite no máximo 7 dias da semana diferentes.',
+          'Plano mensal permite no máximo 7 dias da semana diferentes.',
           icon: Icons.info_outline_rounded,
           color: const Color(0xFF0B4DBA),
         );
@@ -2274,8 +2159,9 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
     )) {
       final end = _selectionWindowEnd(_inlinePlanType, anchor: anchor);
       final limitLabel = _formatDateLabel(end);
-      final msg =
-          'Plano ${_planNameLower(_inlinePlanType)} permite selecionar horários somente até $limitLabel.';
+      final msg = _inlinePlanType.toUpperCase() == 'SEMANAL'
+          ? 'Plano semanal permite selecionar horários somente até $limitLabel.'
+          : 'Plano mensal permite selecionar horários somente até $limitLabel.';
       _showSnack(
         msg,
         icon: Icons.info_outline_rounded,
@@ -2284,13 +2170,12 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
       return;
     }
 
-    if (_isRecurringWeeklyPlan(_inlinePlanType)) {
+    if (_inlinePlanType.toUpperCase() == 'MENSAL') {
       final conflicts = _monthlyRecurringConflictDates(
         dayName,
         time,
         anchor: anchor,
         slotDate: resolvedDate,
-        planType: _inlinePlanType,
       );
       if (conflicts.isNotEmpty) {
         final proceed = await _confirmMonthlyConflict(dayName, time, conflicts);
@@ -2386,8 +2271,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
       }
 
       final normalizedPlanType = planType.toUpperCase();
-      if (normalizedPlanType == 'SEMANAL' ||
-          _isRecurringWeeklyPlan(normalizedPlanType)) {
+      if (normalizedPlanType == 'SEMANAL' || normalizedPlanType == 'MENSAL') {
         final mappedSelections = slotsWithDate
             .map(
               (slot) => {
@@ -2411,7 +2295,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
           }
         }
 
-        if (_isRecurringWeeklyPlan(normalizedPlanType)) {
+        if (normalizedPlanType == 'MENSAL') {
           final selectedWeekdays = _countDistinctSelectedWeekdays(
             mappedSelections,
           );
@@ -2430,7 +2314,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
           selections: mappedSelections,
           fallback: DateTime.now(),
         );
-        final windowEnd = _isRecurringWeeklyPlan(normalizedPlanType)
+        final windowEnd = normalizedPlanType == 'MENSAL'
             ? _selectionWindowEnd(normalizedPlanType, anchor: windowStart)
             : null;
 
@@ -2451,12 +2335,12 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
             return false;
           }
 
-          if (_isRecurringWeeklyPlan(normalizedPlanType) &&
+          if (normalizedPlanType == 'MENSAL' &&
               (candidate.isBefore(windowStart) ||
                   candidate.isAfter(windowEnd!))) {
             final limitLabel = _formatDateLabel(windowEnd!);
             final msg =
-                'Plano ${_planNameLower(normalizedPlanType)} permite solicitar horários somente até $limitLabel.';
+                'Plano mensal permite solicitar horários somente até $limitLabel.';
             _showSnack(
               msg,
               icon: Icons.info_outline_rounded,
@@ -2569,83 +2453,24 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF0F4FB),
-      bottomNavigationBar: _buildPlanInfoBanner(),
+      bottomNavigationBar: null,
       body: SafeArea(
         child: Column(
           children: [
             _buildTopBar(),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: _loadSlotStates,
-                child: SingleChildScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Column(
-                    children: [
-                      _buildHeroCard(),
-                      const SizedBox(height: 16),
-                      _buildAboutCard(),
-                      const SizedBox(height: 16),
-                      _buildScheduleCard(),
-                      const SizedBox(height: 16),
-                      _buildReviewsCard(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _planInfoText(String type) {
-    return _planInfoTexts[type] ?? _planInfoTexts['DIARIO']!;
-  }
-
-  // Barra informacional fixa no rodapé explicando o plano selecionado.
-  // Só aparece quando o aluno pode solicitar atendimento (canRequest), ou seja,
-  // quando a seção "Solicitação de atendimento" está visível.
-  Widget? _buildPlanInfoBanner() {
-    if (widget.studentId == null) return null;
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: const BoxDecoration(
-          color: Color(0xFF0B4DBA),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0x26000000),
-              blurRadius: 10,
-              offset: Offset(0, -2),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Icon(
-                Icons.info_outline_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                _planInfoText(_inlinePlanType),
-                softWrap: true,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  height: 1.4,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Column(
+                  children: [
+                    _buildHeroCard(),
+                    const SizedBox(height: 16),
+                    _buildAboutCard(),
+                    const SizedBox(height: 16),
+                    _buildScheduleCard(),
+                    const SizedBox(height: 16),
+                    _buildReviewsCard(),
+                  ],
                 ),
               ),
             ),
@@ -2697,7 +2522,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
                     ),
                   ),
                 )
-              else if (MediaQuery.of(context).size.width >= 600)
+              else
                 IconButton(
                   onPressed: _onGlobalRefresh,
                   tooltip: 'Atualizar',
@@ -2829,113 +2654,108 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Avatar sobreposto
-                    Transform.translate(
-                      offset: const Offset(0, -28),
-                      child: Container(
-                        width: 88,
-                        height: 88,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 4),
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFD9E8FB), Color(0xFFEEF4FC)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(
-                                0xFF0B4DBA,
-                              ).withValues(alpha: 0.2),
-                              blurRadius: 18,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: ClipOval(
-                            child: widget.trainerId != null
-                                ? Image.network(
-                                    AuthService.getUserPhotoUrl(
-                                      widget.trainerId!,
-                                    ),
-                                    fit: BoxFit.cover,
-                                    width: 88,
-                                    height: 88,
-                                    errorBuilder: (_, __, ___) => const Icon(
-                                      Icons.person_rounded,
-                                      size: 38,
-                                      color: Color(0xFF0B4DBA),
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.person_rounded,
-                                    size: 38,
-                                    color: Color(0xFF0B4DBA),
-                                  ),
-                          ),
-                        ),
+                // Avatar sobreposto
+                Transform.translate(
+                  offset: const Offset(0, -28),
+                  child: Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 4),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFD9E8FB), Color(0xFFEEF4FC)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0B4DBA).withValues(alpha: 0.2),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    widget.trainerName.trim().isEmpty
-                                        ? 'Personal Trainer'
-                                        : widget.trainerName,
-                                    style: const TextStyle(
-                                      fontSize: 21,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.black87,
-                                    ),
-                                  ),
+                    child: Center(
+                      child: ClipOval(
+                        child: widget.trainerId != null
+                            ? Image.network(
+                                AuthService.getUserPhotoUrl(widget.trainerId!),
+                                fit: BoxFit.cover,
+                                width: 88,
+                                height: 88,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.person_rounded,
+                                  size: 38,
+                                  color: Color(0xFF0B4DBA),
                                 ),
-                                if (hasCref) ...[
-                                  const SizedBox(width: 6),
-                                  const Icon(
-                                    Icons.verified_rounded,
-                                    color: Color(0xFF0B4DBA),
-                                    size: 18,
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              subtitle,
-                              style: const TextStyle(
-                                color: Colors.black45,
-                                fontSize: 12.5,
+                              )
+                            : const Icon(
+                                Icons.person_rounded,
+                                size: 38,
+                                color: Color(0xFF0B4DBA),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            if (!isMobile &&
-                                widget.specialties.trim().isNotEmpty)
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  for (final s
-                                      in widget.specialties
-                                          .split(RegExp(r'[,;]'))
-                                          .map((e) => e.trim())
-                                          .where((e) => e.isNotEmpty))
-                                    _SpecialtyChip(label: s),
-                                ],
-                              ),
-                          ],
-                        ),
                       ),
                     ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                widget.trainerName.trim().isEmpty
+                                    ? 'Personal Trainer'
+                                    : widget.trainerName,
+                                style: const TextStyle(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                            ),
+                            if (hasCref) ...[
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.verified_rounded,
+                                color: Color(0xFF0B4DBA),
+                                size: 18,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            color: Colors.black45,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (!isMobile && widget.specialties.trim().isNotEmpty)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final s
+                                  in widget.specialties
+                                      .split(RegExp(r'[,;]'))
+                                      .map((e) => e.trim())
+                                      .where((e) => e.isNotEmpty))
+                                _SpecialtyChip(label: s),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
                   ],
                 ),
                 if (isMobile && widget.specialties.trim().isNotEmpty) ...[
@@ -3021,7 +2841,6 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
   // ── Agenda ────────────────────────────────────────────────────────────────
 
   Widget _buildScheduleCard() {
-    final isMobile = MediaQuery.of(context).size.width < 600;
     final slots = _schedule[_days[_selectedDay]] ?? [];
     final canRequest = widget.studentId != null;
     final minWeekOffset = _minimumWeekOffsetForPlanType(_inlinePlanType);
@@ -3034,11 +2853,8 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
           if (dateB != null) return 1;
           return (a['time'] ?? '').compareTo(b['time'] ?? '');
         });
-    final summaryLabels = _isRecurringWeeklyPlan(_inlinePlanType)
-        ? _monthlySelectionSummaryLabels(
-            orderedSelections,
-            planType: _inlinePlanType,
-          )
+    final summaryLabels = _inlinePlanType == 'MENSAL'
+        ? _monthlySelectionSummaryLabels(orderedSelections)
         : orderedSelections.map(_inlineSelectionLabel).toList();
     final availableCount = slots.where((s) {
       final state = canRequest
@@ -3063,10 +2879,6 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
           return 'Plano Semanal';
         case 'MENSAL':
           return 'Plano Mensal';
-        case 'SEMESTRAL':
-          return 'Plano Semestral';
-        case 'ANUAL':
-          return 'Plano Anual';
         default:
           return 'Plano Diário';
       }
@@ -3168,7 +2980,7 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
                   final chipWidth =
                       (constraints.maxWidth -
                           spacing * (_days.length - 1) -
-                          8) /
+                        8) /
                       _days.length;
 
                   return Wrap(
@@ -3450,46 +3262,62 @@ class _TrainerProfileViewState extends State<TrainerProfileView> {
                 ),
               ),
               const SizedBox(height: 10),
-              if (isMobile)
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final cardWidth = (constraints.maxWidth - 16) / 3;
-                    return Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _planOptions.map((option) {
-                        final type = option['type']!;
-                        return SizedBox(
-                          width: cardWidth,
-                          child: _buildPlanOptionCard(
-                            option,
-                            isSelected: _inlinePlanType == type,
-                            onTap: () => _changeInlinePlanType(type),
-                          ),
-                        );
-                      }).toList(),
-                    );
-                  },
-                )
-              else
-                Row(
-                  children: List.generate(_planOptions.length, (i) {
-                    final option = _planOptions[i];
-                    final type = option['type']!;
-                    return Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(
+              Row(
+                children: List.generate(_planOptions.length, (i) {
+                  final option = _planOptions[i];
+                  final type = option['type']!;
+                  final isSelected = _inlinePlanType == type;
+
+                  return Expanded(
+                    child: GestureDetector(
+                      onTap: () => _changeInlinePlanType(type),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        margin: EdgeInsets.only(
                           right: i < _planOptions.length - 1 ? 8 : 0,
                         ),
-                        child: _buildPlanOptionCard(
-                          option,
-                          isSelected: _inlinePlanType == type,
-                          onTap: () => _changeInlinePlanType(type),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color(0xFFDBEAFE)
+                              : const Color(0xFFF9FAFB),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected
+                                ? const Color(0xFF1D4ED8)
+                                : const Color(0xFFE5E7EB),
+                            width: isSelected ? 1.8 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              option['label']!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: isSelected
+                                    ? const Color(0xFF1D4ED8)
+                                    : const Color(0xFF374151),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              option['sub']!,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: isSelected
+                                    ? const Color(0xFF1D4ED8)
+                                    : const Color(0xFF9CA3AF),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  }),
-                ),
+                    ),
+                  );
+                }),
+              ),
               const SizedBox(height: 10),
               Text(
                 _inlineSelectedSlots.isEmpty
@@ -3777,7 +3605,9 @@ class _RatingDialogState extends State<_RatingDialog> {
                 return GestureDetector(
                   onTap: () => setState(() => _stars = star),
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: isMobile ? 1 : 4),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 1 : 4,
+                    ),
                     child: Icon(
                       _stars >= star
                           ? Icons.star_rounded
@@ -4019,26 +3849,26 @@ class _SpecialtyChip extends StatelessWidget {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: isMobile ? double.infinity : 210),
       child: Container(
-        width: isMobile ? double.infinity : null,
-        padding: EdgeInsets.symmetric(
-          horizontal: isMobile ? 12 : 10,
-          vertical: isMobile ? 9 : 5,
+      width: isMobile ? double.infinity : null,
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? 12 : 10,
+        vertical: isMobile ? 9 : 5,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEEF4FD),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFFBFD3F5)),
+      ),
+      child: Text(
+        label,
+        maxLines: isMobile ? 2 : 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF0B4DBA),
         ),
-        decoration: BoxDecoration(
-          color: const Color(0xFFEEF4FD),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: const Color(0xFFBFD3F5)),
-        ),
-        child: Text(
-          label,
-          maxLines: isMobile ? 2 : 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF0B4DBA),
-          ),
-        ),
+      ),
       ),
     );
   }
